@@ -22,7 +22,7 @@ public sealed record DownloadProgress(long BytesReceived, long? TotalBytes, doub
 
 public sealed class UpdateService(IAppLogger logger)
 {
-    public const string CurrentVersion = "0.1.1";
+    public const string CurrentVersion = "0.2.0";
     public const string LatestReleaseApiUrl = "https://api.github.com/repos/indoctrinatedrecluse/Mahakala/releases/latest";
 
     private static readonly HttpClient Http = CreateClient();

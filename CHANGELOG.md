@@ -2,6 +2,26 @@
 
 All notable changes to **Mahakala** are documented in this file.
 
+## [0.2.0] - 2026-12-13
+
+### Added & Improved
+- **Solution & Build Workflows (`SolutionWorkspaceService`, `MainWindow`)**:
+  - Added `File -> Open Solution / Workspace...` (`Ctrl+Alt+O`) supporting `.slnx`, `.sln`, `.csproj`, `.fsproj`, and `.vbproj` with automatic startup project detection and status-bar indicator.
+  - Expanded the **Build** menu (`Build`, `Rebuild`, `Clean`, `Cancel`, `Run Without Debugging` `Ctrl+F5`, `Start Debugging` `F5`, `Stop` `Shift+F5`) and added top-bar quick action buttons (`Build`, `Run`, `Debug`, `Preview`, `Stop`).
+- **UI Preview Suite (`AvaloniaPreview`, `WebPreview`, `WpfPreview`, `HotReload`)**:
+  - Upgraded **AXAML Live Preview** with auto-refresh, viewport presets (`Desktop`, `Tablet`, `Mobile`, `Responsive Fit`), zoom slider, and workspace `bin/` assembly resolution.
+  - Added **Web, Blazor & HTML Live Preview** (`Avalonia.Controls.WebView`) for live `localhost` ASP.NET/Blazor/Vite apps, static HTML, and dark-mode Markdown.
+  - Added **WPF Out-of-Process XAML Previewer** (`Mahakala.WpfPreviewer` + `Mahakala.Extensions.WpfPreview`) rendering WPF `.xaml` offscreen on Windows.
+  - Added `View -> UI Previews` submenu, `Preview` toolbar button, and smart one-time-per-stack notification prompts when opening `.axaml`, `.xaml`, `.html`, `.razor`, `.cshtml`, `.md`, Web, or MAUI projects.
+- **Notification System, Documentation & Shortcuts**:
+  - Added `NotificationService`, bottom-right toast overlay, and `NotificationCenterWindow` (`🔔` bell in status bar) wired to Extension Manager, Compiler Resolver, Solution/Build, and global exception safety hooks.
+  - Added searchable `Help -> Documentation...` and `Help -> Keyboard Shortcuts...` modals, plus `Ctrl+P` Quick Open, `Ctrl+G` Go to Line, `Ctrl+/` Line Comment, `Ctrl+D` Duplicate Line, and `Alt+Up/Down` Move Line.
+- **10 New IDE & Studio Extensions (32 Active Total)**:
+  - `SolutionExplorer`, `RoslynRefactor` (complexity/metrics & quick fixes), `NuGetAudit` (`dotnet list package --vulnerable|--outdated|--deprecated`), `LaunchProfiles` (`launchSettings.json` & `dotnet user-secrets`), `CoverageBench` (`XPlat Code Coverage` Cobertura & `[Benchmark]`), `GitBlameDiff`, `PortMonitor`, `DevToolbox`, `DockerStudio`, and `EnvSecrets`.
+- **Avalonia 12.2.1 Ecosystem, Responsive Docking & Verbose Build Scripts**:
+  - Integrated `Avalonia.Controls.DataGrid`, `Avalonia.Controls.ColorPicker`, and `Avalonia.Controls.WebView`; added automatic bottom-panel expansion when all editor documents close (`IdeDockFactory`).
+  - Enhanced `scripts/build.ps1` and `scripts/build.sh` with `-Configuration`, `-SkipTests`, `-SkipBuild`, `-Clean`, `-Restore`, `-Publish`, and `-VerboseLog`.
+
 ## [0.1.1] - 2026-12-13
 
 ### Added & Improved
