@@ -10,7 +10,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Mahakala.Contracts\Mahakala.Contracts.csproj" />
-    <PackageReference Include="Avalonia" Version="12.2.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Avalonia" Version="12.2.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
   <Target Name="StageThemeStudioExtension" AfterTargets="Build">

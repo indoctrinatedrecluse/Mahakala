@@ -92,7 +92,8 @@ public sealed class IdeDockFactory : Factory
         _documentDock = new DocumentDock
         {
             Id = "Documents",
-            IsCollapsable = false,
+            Proportion = 0.70,
+            IsCollapsable = true,
             CanCreateDocument = false,
             VisibleDockables = CreateList<IDockable>()
         };
@@ -185,6 +186,8 @@ public sealed class IdeDockFactory : Factory
             else if (args.Dockable == _terminalTool)
                 _terminal.EnsureStarted();
         };
+        DockableClosed += (_, _) => SyncDocumentAreaCollapse();
+        DockableRemoved += (_, _) => SyncDocumentAreaCollapse();
     }
 
     public Document? ActiveDocument => _documentDock?.ActiveDockable as Document;
@@ -236,8 +239,27 @@ public sealed class IdeDockFactory : Factory
         AddDockable(_documentDock, doc);
         SetActiveDockable(doc);
         SetFocusedDockable(_documentDock, doc);
+        SyncDocumentAreaCollapse();
         ActiveDocumentChanged?.Invoke(this, editorView);
         return doc;
+    }
+
+    private void SyncDocumentAreaCollapse()
+    {
+        if (_documentDock is null || _bottomDock is null)
+            return;
+        var hasDocs = (_documentDock.VisibleDockables?.Count ?? 0) > 0;
+        if (!hasDocs)
+        {
+            _documentDock.Proportion = 0.0;
+            _bottomDock.Proportion = 1.0;
+            ActiveDocumentChanged?.Invoke(this, null);
+        }
+        else if (_documentDock.Proportion <= 0.05)
+        {
+            _documentDock.Proportion = 0.70;
+            _bottomDock.Proportion = 0.30;
+        }
     }
 
     public void CloseActiveDocument()
@@ -274,8 +296,21 @@ public sealed class IdeDockFactory : Factory
         {
             if (snap.IsPaid)
             {
-                realized ??= createContent();
-                host.Content = realized;
+                try
+                {
+                    realized ??= createContent();
+                    host.Content = realized;
+                }
+                catch (Exception ex)
+                {
+                    host.Content = new TextBlock
+                    {
+                        Text = $"{studioTitle} failed to initialize: {ex.Message}",
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(12),
+                        Foreground = Brushes.OrangeRed
+                    };
+                }
             }
             else
             {

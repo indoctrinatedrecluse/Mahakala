@@ -22,6 +22,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
     <PackageReference Include="Dock.Model.Avalonia" Version="12.2.0" />
@@ -52,11 +54,15 @@
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.SnippetStudio\Mahakala.Extensions.SnippetStudio.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.AvaloniaPreview\Mahakala.Extensions.AvaloniaPreview.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.ThemeStudio\Mahakala.Extensions.ThemeStudio.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
-    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.PortMonitor\Mahakala.Extensions.PortMonitor.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.DevToolbox\Mahakala.Extensions.DevToolbox.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.DockerStudio\Mahakala.Extensions.DockerStudio.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.EnvSecrets\Mahakala.Extensions.EnvSecrets.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
     <PackageReference Include="AvaloniaEdit.TextMate" Version="12.0.0" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>

@@ -7,10 +7,14 @@
     <Project Path="extensions/Mahakala.Extensions.DataStudio/Mahakala.Extensions.DataStudio.csproj" />
     <Project Path="extensions/Mahakala.Extensions.Debugger/Mahakala.Extensions.Debugger.csproj" />
     <Project Path="extensions/Mahakala.Extensions.Decompiler/Mahakala.Extensions.Decompiler.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.DevToolbox/Mahakala.Extensions.DevToolbox.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.DockerStudio/Mahakala.Extensions.DockerStudio.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.EnvSecrets/Mahakala.Extensions.EnvSecrets.csproj" />
     <Project Path="extensions/Mahakala.Extensions.HotReload/Mahakala.Extensions.HotReload.csproj" />
     <Project Path="extensions/Mahakala.Extensions.MergeTool/Mahakala.Extensions.MergeTool.csproj" />
     <Project Path="extensions/Mahakala.Extensions.Navigation/Mahakala.Extensions.Navigation.csproj" />
     <Project Path="extensions/Mahakala.Extensions.PackageManager/Mahakala.Extensions.PackageManager.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.PortMonitor/Mahakala.Extensions.PortMonitor.csproj" />
     <Project Path="extensions/Mahakala.Extensions.Profiler/Mahakala.Extensions.Profiler.csproj" />
     <Project Path="extensions/Mahakala.Extensions.ProjectEditor/Mahakala.Extensions.ProjectEditor.csproj" />
     <Project Path="extensions/Mahakala.Extensions.SnippetStudio/Mahakala.Extensions.SnippetStudio.csproj" />

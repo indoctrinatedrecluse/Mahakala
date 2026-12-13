@@ -111,6 +111,10 @@
                         <MenuItem Header="_Snippet Studio" Click="CommandMenu_OnClick" Tag="tools.snippetStudio" />
                         <MenuItem Header="A_XAML Live Preview" Click="CommandMenu_OnClick" Tag="tools.axamlPreview" />
                         <MenuItem Header="Harmonic Duality _Theme Studio" Click="CommandMenu_OnClick" Tag="tools.themeStudio" />
+                        <MenuItem Header="Local _Ports &amp; Processes" Click="CommandMenu_OnClick" Tag="tools.portMonitor" />
+                        <MenuItem Header="Crypto, _JWT &amp; Encoding Toolbox" Click="CommandMenu_OnClick" Tag="tools.devToolbox" />
+                        <MenuItem Header="D_ocker &amp; Container Workbench" Click="CommandMenu_OnClick" Tag="tools.dockerStudio" />
+                        <MenuItem Header="Workspace ._env &amp; Secrets Auditor" Click="CommandMenu_OnClick" Tag="tools.envSecrets" />
                         <Separator />
                         <MenuItem Header="AI _Chat (BYOK)" Click="CommandMenu_OnClick" Tag="tools.byokChat" />
                         <MenuItem Header="AI _API Keys &amp; Endpoints..." Click="CommandMenu_OnClick" Tag="tools.byokKeys" />

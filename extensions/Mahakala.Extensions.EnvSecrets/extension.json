@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.envsecrets",
+  "name": "Workspace .env & Secrets Auditor",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.EnvSecrets.dll",
+  "entryPoint": "Mahakala.Extensions.EnvSecrets.EnvSecretsExtension",
+  "capabilities": ["panel", "env", "secrets"],
+  "dependencies": []
+}

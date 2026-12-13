@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.dockerstudio",
+  "name": "Docker & Container Workbench",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.DockerStudio.dll",
+  "entryPoint": "Mahakala.Extensions.DockerStudio.DockerStudioExtension",
+  "capabilities": ["panel", "docker", "containers"],
+  "dependencies": []
+}

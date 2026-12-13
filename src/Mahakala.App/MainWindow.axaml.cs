@@ -255,6 +255,14 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             () => { _dockFactory.ActivateTool("AvaloniaPreview"); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("tools.themeStudio", "Open Harmonic Duality Theme Studio", "Tools", null, "Visual theme and Skia ember canvas",
             () => { _dockFactory.ActivateTool("ThemeStudio"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.portMonitor", "Open Local Ports & Processes", "Tools", null, "Inspect listening TCP ports and running processes",
+            () => { _dockFactory.ActivateTool("PortMonitor"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.devToolbox", "Open Crypto, JWT & Encoding Toolbox", "Tools", null, "Base64, URL, SHA hashes, JWT decoder, UUIDs, and Epoch converter",
+            () => { _dockFactory.ActivateTool("DevToolbox"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.dockerStudio", "Open Docker & Container Workbench", "Tools", null, "Manage Docker/Podman containers and view logs",
+            () => { _dockFactory.ActivateTool("DockerStudio"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.envSecrets", "Open Workspace .env & Secrets Auditor", "Tools", null, "Audit, mask/reveal, and edit workspace .env files",
+            () => { _dockFactory.ActivateTool("EnvSecrets"); return Task.CompletedTask; }));
 
         foreach (var extCmd in _extensions.Snapshot.Commands)
         {

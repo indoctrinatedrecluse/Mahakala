@@ -45,17 +45,25 @@ internal sealed class ThemeStudioPanel : UserControl
         var toggleEmbers = new CheckBox { Content = "Animate Harmonic Duality Embers", IsChecked = true, FontSize = 11 };
         toggleEmbers.IsCheckedChanged += (_, _) => _canvas.SetRunning(toggleEmbers.IsChecked == true);
 
+        var accentPicker = new ColorPicker
+        {
+            Color = Color.Parse("#D5A65A"),
+            IsAlphaVisible = false
+        };
+        accentPicker.ColorChanged += (_, e) => _canvas.SetAccentColor(e.NewColor);
+
         var paletteInfo = new TextBlock
         {
-            Text = "Palette: Obsidian (#0F1116) · Sacred Gold (#D5A65A) · Ember Crimson (#D4533B) · Indigo (#222733)",
+            Text = "Accent Color:",
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.Parse("#D5A65A")),
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(8, 6) };
+        var top = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 12, LineSpacing = 6, Margin = new Thickness(8, 6) };
         top.Children.Add(toggleEmbers);
         top.Children.Add(paletteInfo);
+        top.Children.Add(accentPicker);
 
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         root.Children.Add(top);
@@ -70,6 +78,9 @@ internal sealed class ThemeStudioPanel : UserControl
         private readonly List<(double X, double Y, double Vy, double Size, bool Crimson)> _sparks = [];
         private readonly Random _rng = new();
         private double _angle;
+        private Color _accent = Color.Parse("#D5A65A");
+
+        public void SetAccentColor(Color c) { _accent = c; InvalidateVisual(); }
 
         public EmberMandalaCanvas()
         {
@@ -107,7 +118,7 @@ internal sealed class ThemeStudioPanel : UserControl
             var cy = Bounds.Height / 2;
             var r = Math.Min(Bounds.Width, Bounds.Height) * 0.36;
 
-            var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(90, 213, 166, 90)), 1.4);
+            var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(95, _accent.R, _accent.G, _accent.B)), 1.4);
             context.DrawEllipse(null, ringPen, new Point(cx, cy), r, r);
 
             for (var i = 0; i < 8; i++)
@@ -115,12 +126,12 @@ internal sealed class ThemeStudioPanel : UserControl
                 var rad = (_angle + i * 45) * Math.PI / 180.0;
                 var px = cx + Math.Cos(rad) * r;
                 var py = cy + Math.Sin(rad) * r;
-                context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(40, 213, 166, 90)), 1.0), new Point(cx, cy), new Point(px, py));
+                context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(45, _accent.R, _accent.G, _accent.B)), 1.0), new Point(cx, cy), new Point(px, py));
             }
 
             foreach (var s in _sparks)
             {
-                var brush = new SolidColorBrush(s.Crimson ? Color.FromArgb(180, 212, 83, 59) : Color.FromArgb(180, 213, 166, 90));
+                var brush = new SolidColorBrush(s.Crimson ? Color.FromArgb(180, 212, 83, 59) : Color.FromArgb(180, _accent.R, _accent.G, _accent.B));
                 context.DrawEllipse(brush, null, new Point(s.X * Bounds.Width, s.Y * Bounds.Height), s.Size, s.Size);
             }
         }

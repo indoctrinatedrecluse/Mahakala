@@ -327,6 +327,10 @@ public sealed class PocVerificationTests : IDisposable
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.snippetstudio" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.avaloniapreview" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.themestudio" && e.State == ExtensionState.Active);
+        Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.portmonitor" && e.State == ExtensionState.Active);
+        Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.devtoolbox" && e.State == ExtensionState.Active);
+        Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.dockerstudio" && e.State == ExtensionState.Active);
+        Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.envsecrets" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.language.polyglot" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Languages, l => l.Id == "rust");
         Assert.Contains(snapshot.Languages, l => l.Id == "python");

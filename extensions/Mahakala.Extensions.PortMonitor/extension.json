@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.portmonitor",
+  "name": "Local Ports & Process Monitor",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.PortMonitor.dll",
+  "entryPoint": "Mahakala.Extensions.PortMonitor.PortMonitorExtension",
+  "capabilities": ["panel", "ports", "processes"],
+  "dependencies": []
+}
