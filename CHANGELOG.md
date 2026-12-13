@@ -2,6 +2,14 @@
 
 All notable changes to **Mahakala** are documented in this file.
 
+## [0.2.1] - 2026-12-13
+
+### Fixed & Hardened
+- **File Explorer Tree Expansion (`FileTreeView.cs`)**: Removed noisy `FileSystemWatcher.Changed` (`LastWrite`) rebuilds and preserved `IsExpanded` folder state across refreshes so expanding subdirectories never retracts back to the root.
+- **Cinematic Background Restore (`BackgroundBackdrop.cs`)**: Fixed the backdrop video window becoming see-through after minimizing and restoring/maximizing by pausing/resuming playback cleanly, ignoring minimized/tiny bounds, and re-syncing window bounds & Windows Z-order after restore transitions settle.
+- **Antigravity (`agy acp`) Path Persistence & Setup (`AgyAcpClient.cs`, `AntigravityPanel.cs`, `DocumentationWindow.cs`)**: Persisted validated `agy` executable paths in config + `HKCU\Software\Mahakala\Antigravity`, only re-scanning `PATH` if the stored path is missing/invalid; added manual executable path picker + reload in both unconfigured and failure states, a minimizable Sign-In Guide, and matching instructions in `Help -> Documentation...`.
+- **Survivable Encrypted Key Storage (`ProviderConfigStore.cs`, `LicenseService.cs`)**: Stored DPAPI-encrypted BYOK API keys in `HKCU\Software\Mahakala\ByokKeys` (with automatic migration from legacy `providers.dat`) alongside `HKCU\Software\Mahakala\License` so both license credentials and API keys survive uninstall, reinstall, and updates.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added & Improved

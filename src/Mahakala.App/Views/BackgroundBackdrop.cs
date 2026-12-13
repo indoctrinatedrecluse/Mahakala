@@ -212,22 +212,33 @@ public sealed class BackgroundController : IDisposable
             return;
 
         if (_owner.WindowState == WindowState.Minimized)
-            _videoWindow.Hide();
-        else
         {
-            _videoWindow.Show();
-            SyncVideoWindowBounds();
+            try { _mediaPlayer?.SetPause(true); } catch { }
+            _videoWindow.Hide();
+            return;
         }
+
+        _stillImageControl.IsVisible = false;
+        _videoWindow.Show();
+        try { _mediaPlayer?.SetPause(false); } catch { }
+        SyncVideoWindowBounds();
+
+        // Re-sync after Windows finishes restoring/maximizing the owner window bounds and DWM z-order
+        Dispatcher.UIThread.Post(SyncVideoWindowBounds, DispatcherPriority.Render);
+        DispatcherTimer.RunOnce(SyncVideoWindowBounds, TimeSpan.FromMilliseconds(160));
     }
 
     private void SyncVideoWindowBounds()
     {
-        if (_videoWindow is null || !_videoWindow.IsVisible)
+        if (_videoWindow is null || !_videoWindow.IsVisible || _owner.WindowState == WindowState.Minimized)
+            return;
+
+        if (_owner.ClientSize.Width < 100 || _owner.ClientSize.Height < 100)
             return;
 
         var pos = _owner.Position;
-        var width = Math.Max(100, _owner.ClientSize.Width);
-        var height = Math.Max(100, _owner.ClientSize.Height);
+        var width = _owner.ClientSize.Width;
+        var height = _owner.ClientSize.Height;
 
         _videoWindow.Position = pos;
         _videoWindow.Width = width;

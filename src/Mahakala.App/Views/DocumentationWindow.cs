@@ -45,8 +45,9 @@ public sealed class DocumentationWindow : Window
         new("AI & Productivity", "BYOK AI Chat & Antigravity (ACP)",
             "Built-in workspace-aware AI assistants with @-file context, strictly-bounded workspace chat history, and diff/command summaries.",
             [
-                "AI Chat (BYOK): Supports Google Gemini, OpenAI, Anthropic Claude, DeepSeek, OpenRouter, Ollama, and custom endpoints with Test Connection + dynamic model discovery.",
-                "Antigravity (agy acp): Native ACP client integration with Default and Turbo modes.",
+                "AI Chat (BYOK): Supports Google Gemini, OpenAI, Anthropic Claude, DeepSeek, OpenRouter, Ollama, and custom endpoints with Test Connection + dynamic model discovery. Keys are DPAPI-encrypted and persisted in the Windows Registry.",
+                "Antigravity (agy acp): Native ACP client integration with Default and Turbo modes. Automatically persists the discovered or manually selected agy executable path.",
+                "Antigravity Sign-In Guide: 1) Install agy or select agy.exe manually in the Antigravity panel; 2) Click 'Sign In with Google (agy acp --login)' or run `agy acp --login` in Terminal; 3) Sign in with your Google AI / Antigravity subscription account; 4) Click 'Refresh Status' to launch the chat UI.",
                 "Dev Studios: HTTP & REST Client, Port & Process Monitor, Docker Workbench, Crypto/JWT Toolbox, Workspace .env Auditor, and Git Blame & Diff Inspector."
             ]),
         new("Notifications & Updates", "Notifications, Licensing & Auto-Updater",

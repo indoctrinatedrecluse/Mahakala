@@ -19,7 +19,7 @@ namespace Mahakala.Installer;
 
 public sealed class InstallerWindow : Window
 {
-    private const string AppVersion = "0.2.0";
+    private const string AppVersion = "0.2.1";
     private static readonly string[] RomanNumerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
     private readonly TextBox _installDirBox;

@@ -32,6 +32,8 @@ public sealed class ProviderConfigEntry
 
 public sealed class ProviderConfigStore
 {
+    private const string RegistrySubKey = @"Software\Mahakala\ByokKeys";
+    private const string RegistryValueName = "Vault";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
     private readonly string _storagePath;
 
@@ -88,18 +90,52 @@ public sealed class ProviderConfigStore
         var json = JsonSerializer.Serialize(Providers, JsonOptions);
         var bytes = Encoding.UTF8.GetBytes(json);
         if (OperatingSystem.IsWindows())
-            bytes = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(_storagePath, bytes);
+        {
+            var protectedBytes = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RegistrySubKey);
+                key.SetValue(RegistryValueName, Convert.ToBase64String(protectedBytes), Microsoft.Win32.RegistryValueKind.String);
+            }
+            catch { }
+            File.WriteAllBytes(_storagePath, protectedBytes);
+        }
+        else
+        {
+            File.WriteAllBytes(_storagePath, bytes);
+        }
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
     private void Load()
     {
-        if (!File.Exists(_storagePath))
+        byte[]? raw = null;
+        var loadedFromRegistry = false;
+
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RegistrySubKey);
+                if (key?.GetValue(RegistryValueName) is string b64 && !string.IsNullOrWhiteSpace(b64))
+                {
+                    raw = Convert.FromBase64String(b64);
+                    loadedFromRegistry = true;
+                }
+            }
+            catch { }
+        }
+
+        if (raw is null && File.Exists(_storagePath))
+        {
+            try { raw = File.ReadAllBytes(_storagePath); } catch { }
+        }
+
+        if (raw is null)
             return;
+
         try
         {
-            var raw = File.ReadAllBytes(_storagePath);
             if (OperatingSystem.IsWindows())
                 raw = ProtectedData.Unprotect(raw, null, DataProtectionScope.CurrentUser);
             var loaded = JsonSerializer.Deserialize<List<ProviderConfigEntry>>(Encoding.UTF8.GetString(raw), JsonOptions);
@@ -115,6 +151,10 @@ public sealed class ProviderConfigStore
                 def.EndpointUrl = string.IsNullOrWhiteSpace(match.EndpointUrl) ? def.DefaultEndpoint : match.EndpointUrl;
                 def.QueriedModels = match.QueriedModels ?? [];
             }
+
+            // Migrate legacy file-only DPAPI store into HKCU Registry so keys survive uninstall/reinstall.
+            if (OperatingSystem.IsWindows() && !loadedFromRegistry)
+                Save();
         }
         catch
         {

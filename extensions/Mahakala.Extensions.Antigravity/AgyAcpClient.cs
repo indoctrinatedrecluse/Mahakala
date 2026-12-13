@@ -52,12 +52,37 @@ internal sealed class AgyAcpBackend : IAiChatBackend
 
     public async Task<AgyEnvironmentStatus> CheckStatusAsync(CancellationToken ct = default)
     {
-        var exe = ResolveAgyExecutable();
-        if (exe is null)
-            return new AgyEnvironmentStatus(false, null, null, false, "Antigravity CLI (agy) was not found on PATH.");
+        string? exe = null;
 
-        if (!await ValidateAgyExecutableAsync(exe, ct))
-            return new AgyEnvironmentStatus(false, null, null, false, $"Selected executable '{exe}' is not a valid agy CLI with ACP support.");
+        // 1. Prefer stored path if it exists and is still a valid agy acp executable.
+        if (!string.IsNullOrWhiteSpace(CustomExecutablePath) && File.Exists(CustomExecutablePath))
+        {
+            if (await ValidateAgyExecutableAsync(CustomExecutablePath, ct))
+            {
+                exe = CustomExecutablePath;
+            }
+            else
+            {
+                // Stored path is corrupted/invalid — clear it and fall back to PATH search.
+                SaveExePath(null);
+            }
+        }
+
+        // 2. Only search PATH / standard locations when stored path is missing or invalid.
+        if (exe is null)
+        {
+            var discovered = SearchPathForAgy();
+            if (discovered is null)
+                return new AgyEnvironmentStatus(false, null, null, false,
+                    "Antigravity CLI (agy) was not found on PATH or in saved configuration.");
+
+            if (!await ValidateAgyExecutableAsync(discovered, ct))
+                return new AgyEnvironmentStatus(false, null, null, false,
+                    $"Discovered executable '{discovered}' is not a valid agy CLI with ACP support.");
+
+            exe = Path.GetFullPath(discovered);
+            SaveExePath(exe);
+        }
 
         var verRes = await _runner.RunAsync(new ProcessRequest(exe, ["--version"], Environment.CurrentDirectory), cancellationToken: ct);
         var version = verRes.StandardOutput.Trim();
@@ -77,16 +102,15 @@ internal sealed class AgyAcpBackend : IAiChatBackend
             version,
             loggedIn,
             loggedIn
-                ? $"Antigravity {version} ready."
-                : "Antigravity CLI is installed, but you are not signed in with your Google account.");
+                ? $"Antigravity {version} ready ({exe})."
+                : $"Antigravity CLI ({exe}) is installed, but you are not signed in with your Google account.");
     }
 
     public async Task<bool> SetAndValidateExecutableAsync(string path, CancellationToken ct = default)
     {
         if (!File.Exists(path) || !await ValidateAgyExecutableAsync(path, ct))
             return false;
-        CustomExecutablePath = Path.GetFullPath(path);
-        File.WriteAllText(_configPath, JsonSerializer.Serialize(new { executablePath = CustomExecutablePath }));
+        SaveExePath(Path.GetFullPath(path));
         return true;
     }
 
@@ -388,12 +412,19 @@ internal sealed class AgyAcpBackend : IAiChatBackend
         if (!string.IsNullOrWhiteSpace(CustomExecutablePath) && File.Exists(CustomExecutablePath))
             return CustomExecutablePath;
 
+        return SearchPathForAgy();
+    }
+
+    private static string? SearchPathForAgy()
+    {
         var exeName = OperatingSystem.IsWindows() ? "agy.exe" : "agy";
         if (FindOnPath(exeName) is { } onPath)
             return onPath;
 
         if (OperatingSystem.IsWindows())
         {
+            if (FindOnPath("agy.cmd") is { } cmdOnPath)
+                return cmdOnPath;
             var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe");
             if (File.Exists(local))
                 return local;
@@ -401,8 +432,53 @@ internal sealed class AgyAcpBackend : IAiChatBackend
         return null;
     }
 
+    private void SaveExePath(string? path)
+    {
+        CustomExecutablePath = path;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                if (File.Exists(_configPath))
+                    File.Delete(_configPath);
+            }
+            else
+            {
+                File.WriteAllText(_configPath, JsonSerializer.Serialize(new { executablePath = path }));
+            }
+        }
+        catch { }
+
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Mahakala\Antigravity");
+                if (string.IsNullOrWhiteSpace(path))
+                    key.DeleteValue("ExecutablePath", throwOnMissingValue: false);
+                else
+                    key.SetValue("ExecutablePath", path);
+            }
+            catch { }
+        }
+    }
+
     private void LoadSavedExePath()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Mahakala\Antigravity");
+                if (key?.GetValue("ExecutablePath") is string regPath && !string.IsNullOrWhiteSpace(regPath))
+                {
+                    CustomExecutablePath = regPath;
+                    return;
+                }
+            }
+            catch { }
+        }
+
         try
         {
             if (!File.Exists(_configPath))

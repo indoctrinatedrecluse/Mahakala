@@ -71,6 +71,18 @@ public sealed class FileTreeView : UserControl
                 (node, _) => BuildNodeControl(node),
                 node => node.Children)
         };
+        _tree.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container is TreeViewItem tvi && tvi.DataContext is FileTreeNode node)
+            {
+                tvi.IsExpanded = node.IsExpanded;
+                tvi.PropertyChanged += (_, args) =>
+                {
+                    if (args.Property == TreeViewItem.IsExpandedProperty)
+                        node.IsExpanded = tvi.IsExpanded;
+                };
+            }
+        };
 
         _tree.DoubleTapped += (_, _) =>
         {
@@ -126,13 +138,17 @@ public sealed class FileTreeView : UserControl
 
     public void Refresh()
     {
+        var expandedPaths = new HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        CollectExpandedPaths(_roots, expandedPaths);
+
         _roots.Clear();
         if (_workspaceRoot is null || !Directory.Exists(_workspaceRoot))
             return;
 
         try
         {
-            PopulateDirectory(_workspaceRoot, _roots);
+            PopulateDirectory(_workspaceRoot, _roots, expandedPaths);
             ApplyGitStatusRecursive(_roots);
         }
         catch (Exception ex)
@@ -141,7 +157,19 @@ public sealed class FileTreeView : UserControl
         }
     }
 
-    private void PopulateDirectory(string dirPath, ObservableCollection<FileTreeNode> target)
+    private static void CollectExpandedPaths(IEnumerable<FileTreeNode> nodes, HashSet<string> expandedPaths)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.IsDirectory && node.IsExpanded)
+            {
+                expandedPaths.Add(node.FullPath);
+                CollectExpandedPaths(node.Children, expandedPaths);
+            }
+        }
+    }
+
+    private void PopulateDirectory(string dirPath, ObservableCollection<FileTreeNode> target, HashSet<string> expandedPaths)
     {
         try
         {
@@ -151,8 +179,11 @@ public sealed class FileTreeView : UserControl
 
             foreach (var dir in dirs)
             {
-                var node = new FileTreeNode(Path.GetFileName(dir), dir, isDirectory: true);
-                PopulateDirectory(dir, node.Children);
+                var node = new FileTreeNode(Path.GetFileName(dir), dir, isDirectory: true)
+                {
+                    IsExpanded = expandedPaths.Contains(dir)
+                };
+                PopulateDirectory(dir, node.Children, expandedPaths);
                 target.Add(node);
             }
 
@@ -461,7 +492,7 @@ public sealed class FileTreeView : UserControl
             _watcher = new FileSystemWatcher(root)
             {
                 IncludeSubdirectories = true,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
             };
             FileSystemEventHandler handler = (_, e) =>
             {
@@ -476,7 +507,6 @@ public sealed class FileTreeView : UserControl
             _watcher.Created += handler;
             _watcher.Deleted += handler;
             _watcher.Renamed += (s, e) => handler(s, e);
-            _watcher.Changed += handler;
             _watcher.EnableRaisingEvents = true;
         }
         catch (Exception ex)
@@ -510,6 +540,7 @@ public sealed class FileTreeView : UserControl
         public string Name { get; } = name;
         public string FullPath { get; } = fullPath;
         public bool IsDirectory { get; } = isDirectory;
+        public bool IsExpanded { get; set; }
         public ObservableCollection<FileTreeNode> Children { get; } = [];
         public string GitBadge { get; private set; } = string.Empty;
         public string GitBadgeColor { get; private set; } = "#AEB3BD";

@@ -413,7 +413,7 @@ public sealed class PocVerificationTests : IDisposable
         Assert.Equal(LicenseTier.Dev, LicenseService.ParseTierFromKey("DEV-1234-5678-9012"));
         Assert.Equal(LicenseTier.User, LicenseService.ParseTierFromKey("USER-1234-5678-9012"));
         Assert.Equal(LicenseTier.Trial, LicenseService.ParseTierFromKey("INVALID"));
-        Assert.Equal("0.2.0", UpdateService.CurrentVersion);
+        Assert.Equal("0.2.1", UpdateService.CurrentVersion);
     }
 
     private static string CreateFakeSolc(string toolsDir, string projectRoot)
