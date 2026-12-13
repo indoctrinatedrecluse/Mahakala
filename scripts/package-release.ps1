@@ -29,6 +29,38 @@ if (Test-Path $stagedExt) {
 }
 Copy-Item (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $appPublish 'LICENSE') -Force
 
+# Prune unused LibVLC plugins/locales to keep cross-platform LibVLC lightweight (muted local MP4 playback only)
+$libVlcWin = Join-Path $appPublish 'libvlc/win-x64'
+if (Test-Path $libVlcWin) {
+    foreach ($extraDir in @('lua', 'locale', 'hrtfs', 'sdk')) {
+        $p = Join-Path $libVlcWin $extraDir
+        if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+    }
+    $pluginsDir = Join-Path $libVlcWin 'plugins'
+    if (Test-Path $pluginsDir) {
+        $dropCategories = @(
+            'visualization', 'video_splitter', 'text_renderer', 'stream_out',
+            'spu', 'services_discovery', 'mux', 'meta_engine', 'lua',
+            'keystore', 'audio_output', 'audio_mixer', 'audio_filter', 'access_output'
+        )
+        foreach ($cat in $dropCategories) {
+            $p = Join-Path $pluginsDir $cat
+            if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+        }
+        $keepFilter = @{
+            'access' = @('libfilesystem_plugin.dll')
+            'demux'  = @('libmp4_plugin.dll')
+            'codec'  = @('libavcodec_plugin.dll', 'libh26x_plugin.dll', 'libhevc_plugin.dll', 'librawvideo_plugin.dll')
+        }
+        foreach ($kv in $keepFilter.GetEnumerator()) {
+            $catDir = Join-Path $pluginsDir $kv.Key
+            if (Test-Path $catDir) {
+                Get-ChildItem $catDir -File | Where-Object { $_.Name -notin $kv.Value } | Remove-Item -Force
+            }
+        }
+    }
+}
+
 $portableZip = Join-Path $distDir "Mahakala-v$Version-win-x64-portable.zip"
 Write-Host "Creating portable archive: $portableZip"
 Compress-Archive -Path "$appPublish\*" -DestinationPath $portableZip -Force
