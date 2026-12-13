@@ -4,7 +4,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>Mahakala.Installer</RootNamespace>
     <AssemblyName>Mahakala.Setup</AssemblyName>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <Nullable>enable</Nullable>
     <ApplicationIcon>..\Mahakala.App\Assets\mahakala.ico</ApplicationIcon>
   </PropertyGroup>

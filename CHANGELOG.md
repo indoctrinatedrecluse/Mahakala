@@ -2,6 +2,24 @@
 
 All notable changes to **Mahakala** are documented in this file.
 
+## [0.3.0] - 2026-12-13
+
+### Added & Improved
+- **Roslyn Quick Fixes, Signature Help & Symbol Indexing (`DotNetLanguageService`, `ExtensionContracts`)**:
+  - Added `Ctrl+.` Lightbulb quick fixes (missing `using` directives, generate constructor from fields, file-scoped namespace conversion, sort & deduplicate `using`s).
+  - Added `Ctrl+Shift+Space` Signature Help and solution-wide C# symbol indexing powering **Search Everywhere (`Ctrl+T`)** ([SearchEverywhereWindow.cs](src/Mahakala.App/Views/SearchEverywhereWindow.cs)).
+- **Interactive Editor Gutter, Code Folding & Breadcrumbs (`DocumentEditorView.cs`)**:
+  - Added `IdeEditorMargin` with clickable Breakpoint dots, `[Fact]`/`[Test]` indicators, and Git diff gutter bars (`+`/`~`/`-`).
+  - Added `FoldingManager` brace folding, top Breadcrumb bar, auto-closing brackets/quotes, matching bracket & word occurrence highlighting, `Ctrl+=`/`Ctrl+-`/`Ctrl+0`/`Ctrl+MouseWheel` zoom, line/text utilities (`Ctrl+Shift+K` delete line, `Ctrl+J` join lines, sort/dedupe, trim whitespace, case transforms, tab/space conversion, whitespace markers, 120-column ruler), and Markdown `Ctrl+B`/`Ctrl+I` + word count.
+- **Project Scaffolding, ASP.NET Endpoints Explorer & IDE QoL**:
+  - Added **New .NET Project / Solution (`Ctrl+Shift+N`)** `dotnet new` template wizard ([NewProjectWindow.cs](src/Mahakala.App/Views/NewProjectWindow.cs)).
+  - Added **ASP.NET Core Endpoints Explorer** (`Mahakala.Extensions.EndpointsExplorer`) scanning Minimal APIs and Controller HTTP routes.
+  - Enhanced **Solution Explorer** with right-click Build/Clean/Open context menu and **Git Studio** with `Stash` / `Pop` actions.
+  - Added persistent **Preferences / Settings (`Ctrl+,`)** ([SettingsService.cs](src/Mahakala.Core/SettingsService.cs), [SettingsWindow.cs](src/Mahakala.App/Views/SettingsWindow.cs)), `File -> Open Recent`, session restore, **Reopen Closed Tab (`Ctrl+Shift+T`)**, **Unsaved Changes Guard**, non-conflicting **AI Auto-Save Sync** (`AutoSaveAiEdits`), drag-and-drop files/folders, and **Zen / Focus Mode (`F11`)**.
+- **Release Size Optimization & Documentation**:
+  - Stripped `.pdb` debug symbols from Release payloads and enabled `EnableCompressionInSingleFile=true` on `Mahakala.Setup` in `scripts/package-release.ps1`.
+  - Stylized `README.md` with tech badges and Mermaid UML architecture diagrams, and added `ROADMAP.md`.
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed & Hardened
