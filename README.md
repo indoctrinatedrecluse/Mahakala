@@ -1,39 +1,125 @@
-# Mahakala
+<div align="center">
 
-Mahakala is a cross-platform Solidity Dotnet IDE built around the idea of **Harmonic Duality**: a shared foundation expressed through both the Hindu and Buddhist traditions associated with Mahakala. The project's architecture, visual language, and documentation will carry that identity consistently.
+<img src="src/Mahakala.App/Assets/mahakala.png" alt="Mahakala Logo" width="110" />
 
-## Core stack
+# 🔱 MAHAKALA IDE
 
-- **Desktop UI:** Avalonia UI with Skia-based custom visuals and animation.
-- **Editor:** AvaloniaEdit with TextMate syntax support and custom diagnostics and breakpoint markers.
-- **Language services:** Roslyn and MSBuild workspaces for diagnostics, navigation, and completion, alongside build and test commands.
-- **Runtime:** .NET 11, with .NET 10 as the fallback target if a dependency or platform does not support .NET 11.
+**A Cross-Platform .NET, Solidity & Polyglot IDE forged in Obsidian & Gold.**
 
-## Current POC progress
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![Avalonia UI](https://img.shields.io/badge/Avalonia_UI-12.2.1-8B44AC?style=for-the-badge)](https://avaloniaui.net/)
+[![Roslyn](https://img.shields.io/badge/Roslyn-5.12.0-0078D4?style=for-the-badge&logo=csharp&logoColor=white)](https://github.com/dotnet/roslyn)
+[![Solidity](https://img.shields.io/badge/Solidity-solc-363636?style=for-the-badge&logo=solidity&logoColor=white)](https://soliditylang.org/)
+[![LibVLCSharp](https://img.shields.io/badge/Backdrop-LibVLCSharp-FF8800?style=for-the-badge)](https://code.videolan.org/videolan/LibVLCSharp)
+[![License](https://img.shields.io/badge/License-Proprietary-D5A65A?style=for-the-badge)](LICENSE)
 
-The app now hosts AvaloniaEdit with TextMate, a first-party Solidity grammar contribution, and local file open/save through Avalonia's storage provider. Workspace/project discovery, compiler resolution and build diagnostics, the Extension Manager, conflict checks, Roslyn/MSBuild integration, and the final visual theme remain to be implemented.
+*Where **Harmonic Duality** unites creation and destruction into a single extensible developer sanctuary.*
 
-The planned component boundaries, extension model, conflict and compiler resolution engines, POC flow, and implementation sequence are outlined in [docs/architecture.md](docs/architecture.md).
+</div>
 
-```text
-Mahakala.slnx
-extensions/
-  Mahakala.Language.Solidity/    Solidity TextMate grammar and language metadata
-scripts/                         Local build/run scripts
-src/
-  Mahakala.App/    Avalonia desktop application
+---
+
+## 📜 Brief & Purpose
+
+**Mahakala** is a native, cross-platform desktop IDE built around the philosophy of **Harmonic Duality** — bridging the Hindu and Buddhist traditions of Mahakala in its visual identity while unifying **enterprise .NET / C# engineering**, **Solidity smart-contract tooling**, **polyglot development**, and **agentic AI workflows** inside one fast, non-Electron shell.
+
+> For a complete checklist of implemented features and upcoming milestones, see [**ROADMAP.md**](ROADMAP.md).
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **UI & Docking** | `Avalonia UI 12.2.1`, `Dock.Avalonia 12.2.0`, `Avalonia.Controls.DataGrid`, `ColorPicker`, `WebView` |
+| **Code Editor** | `AvaloniaEdit 12.0.0`, `TextMateSharp` grammars, custom `AbstractMargin` & `IBackgroundRenderer` |
+| **Compilers & Analysis** | `Microsoft.CodeAnalysis` (Roslyn `5.12.0`), `MSBuild`, `ICSharpCode.Decompiler`, `solc`, polyglot CLI toolchains |
+| **Terminal & VCS** | Windows `ConPTY` / POSIX PTY (`pwsh`, `cmd`, `cygwin`, `git-bash`, `wsl`), `git` & `gh` CLI Studio |
+| **AI & Agents** | `Microsoft.Extensions.AI` (BYOK: OpenAI, Gemini, Claude, DeepSeek, OpenRouter, Ollama) & `agy acp` |
+| **Backdrop & Security** | `LibVLCSharp.Avalonia`, Windows DPAPI + `HKCU` Registry vaults, `Licensor` REST API |
+| **Runtime** | `.NET 11` (`net11.0` / `net11.0-windows` for out-of-process WPF XAML rendering) |
+
+---
+
+## 🏗️ Architecture
+
+### High-Level Component Diagram
+
+```mermaid
+flowchart TB
+    subgraph Shell["🖥️ Mahakala.App (Avalonia 12 + Dock.Avalonia)"]
+        MW["MainWindow & Menus"]
+        ED["DocumentEditorView\n(AvaloniaEdit + TextMate + Margin)"]
+        TERM["ConPTY TerminalHostView"]
+        GIT["Git & GitHub Studio"]
+        NOTIF["Notification Toast & Center"]
+        BG["BackgroundController\n(LibVLCSharp / Still / Solid)"]
+    end
+
+    subgraph Core["⚙️ Mahakala.Core & Contracts"]
+        CMD["CommandRegistry"]
+        SLN["SolutionWorkspaceService\n(.sln / .slnx / .*proj)"]
+        COMP["CompilerResolver"]
+        PROC["ProcessRunner"]
+        LIC["LicenseService\n(DPAPI + Registry)"]
+        UPD["UpdateService\n(GitHub Releases)"]
+        SET["SettingsService"]
+    end
+
+    subgraph Host["🧩 Mahakala.ExtensionHost"]
+        EM["ExtensionManager\n(AssemblyLoadContext Isolation)"]
+        CONF["ConflictResolutionEngine"]
+    end
+
+    subgraph Ext["📦 33 Modular Extensions"]
+        LANG["Language Packs\n(.NET/Roslyn, Solidity, Polyglot)"]
+        PREV["UI Previewers\n(AXAML, WebView, WPF Out-of-Proc)"]
+        AI["AI Studios\n(BYOK Chat, Antigravity ACP)"]
+        STUDIO[".NET & Dev Studios\n(Debugger, Decompiler, NuGet Audit, Docker, ...)"]
+    end
+
+    MW --> ED & TERM & GIT & NOTIF & BG
+    MW --> CMD & SLN & LIC & UPD & SET
+    EM --> CONF
+    EM --> LANG & PREV & AI & STUDIO
+    EXT_CTX["IWorkspaceHostContext"] <--> MW
+    EM --> EXT_CTX
+    COMP --> PROC
 ```
 
-## Build and run
+### Extension Host & Capability Lifecycle
 
-```powershell
-./scripts/build.ps1
-./scripts/build.ps1 -Run
+```mermaid
+sequenceDiagram
+    participant App as Mahakala.App
+    participant Host as ExtensionManager
+    participant Engine as ConflictResolutionEngine
+    participant Ext as IMahakalaExtension
+
+    App->>Host: RefreshAsync()
+    Host->>Host: Discover & validate extension.json
+    Host->>Host: Topological dependency sort
+    Host->>Ext: Load in isolated AssemblyLoadContext
+    Ext->>Host: Register Language / Build / Service / Panel / Command
+    Host->>Engine: TryRegister(claims, overrides)
+    alt Conflict Detected
+        Engine-->>Host: ConflictReport (Reject / Override)
+    else Clean Activation
+        Host-->>App: ExtensionManagerSnapshot (Active)
+    end
 ```
 
-From Bash, including Cygwin:
+---
 
-```bash
-bash ./scripts/build.sh
-bash ./scripts/build.sh -run
-```
+## ⚖️ License
+
+All rights are reserved under the proprietary license in [**LICENSE**](LICENSE).  
+Modification, redistribution, or commercial sale requires prior written permission from **Abhishek Mitra** (`abmitra1999@gmail.com`).
+
+---
+
+<div align="center">
+
+*Made with ❤️ by [**indoctrinatedrecluse**](https://github.com/indoctrinatedrecluse/)*
+
+</div>
