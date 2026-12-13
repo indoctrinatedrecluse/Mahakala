@@ -21,9 +21,9 @@
 
 ## 📜 Brief & Purpose
 
-**Mahakala** is a native, cross-platform desktop IDE built around the philosophy of **Harmonic Duality** — bridging the Hindu and Buddhist traditions of Mahakala in its visual identity while unifying **enterprise .NET / C# engineering**, **Solidity smart-contract tooling**, **polyglot development**, and **agentic AI workflows** inside one fast, non-Electron shell.
+**Mahakala** is a native, cross-platform IDE built around **Harmonic Duality** — uniting the Hindu and Buddhist traditions of Mahakala in its visual identity while bringing **.NET / C#**, **Solidity**, **polyglot toolchains**, and **AI studios** together in one fast, non-Electron shell.
 
-> For a complete checklist of implemented features and upcoming milestones, see [**ROADMAP.md**](ROADMAP.md).
+> See [**CHANGELOG.md**](CHANGELOG.md) for shipped features and [**ROADMAP.md**](ROADMAP.md) for upcoming milestones.
 
 ---
 
