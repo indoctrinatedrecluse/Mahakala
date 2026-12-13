@@ -11,10 +11,18 @@ public sealed class IdeSettings
     public int TabSize { get; set; } = 4;
     public bool WordWrap { get; set; }
     public bool AutoSaveOnFocusLoss { get; set; }
+    public bool AutoSaveAiEdits { get; set; } = true;
+    public bool RestoreSessionOnStartup { get; set; } = true;
+    public bool ShowWhitespace { get; set; }
+    public bool ShowColumnRuler { get; set; }
     public string EditorTheme { get; set; } = "DarkPlus";
     public string BackgroundMode { get; set; } = "Video";
     public double BackgroundDimOpacity { get; set; } = 0.58;
     public string DefaultTerminalProfile { get; set; } = "pwsh";
+    public string? LastWorkspace { get; set; }
+    public System.Collections.Generic.List<string> LastOpenFiles { get; set; } = [];
+    public System.Collections.Generic.List<string> RecentFiles { get; set; } = [];
+    public System.Collections.Generic.List<string> RecentWorkspaces { get; set; } = [];
 }
 
 public sealed class SettingsService
@@ -40,6 +48,31 @@ public sealed class SettingsService
         Current = updated;
         Save(updated);
         Changed?.Invoke(this, updated);
+    }
+
+    public void RecordRecentFile(string path)
+    {
+        Current.RecentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        Current.RecentFiles.Insert(0, path);
+        if (Current.RecentFiles.Count > 15)
+            Current.RecentFiles.RemoveRange(15, Current.RecentFiles.Count - 15);
+        Save(Current);
+    }
+
+    public void RecordRecentWorkspace(string path)
+    {
+        Current.LastWorkspace = path;
+        Current.RecentWorkspaces.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        Current.RecentWorkspaces.Insert(0, path);
+        if (Current.RecentWorkspaces.Count > 10)
+            Current.RecentWorkspaces.RemoveRange(10, Current.RecentWorkspaces.Count - 10);
+        Save(Current);
+    }
+
+    public void SaveSessionFiles(System.Collections.Generic.IEnumerable<string> openFiles)
+    {
+        Current.LastOpenFiles = new System.Collections.Generic.List<string>(openFiles);
+        Save(Current);
     }
 
     private IdeSettings Load()

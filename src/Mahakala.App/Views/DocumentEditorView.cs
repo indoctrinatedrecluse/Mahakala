@@ -27,6 +27,7 @@ namespace Mahakala.App.Views;
 public sealed class DocumentEditorView : UserControl
 {
     private readonly DiagnosticRenderer _diagnosticRenderer = new();
+    private readonly OccurrenceAndBracketRenderer _highlightRenderer = new();
     private readonly IdeEditorMargin _ideMargin;
     private readonly FoldingManager _foldingManager;
     private readonly TextBlock _breadcrumbText = new()
@@ -82,6 +83,7 @@ public sealed class DocumentEditorView : UserControl
         _registryOptions = CreateRegistryOptions(themeName, extensionSnapshot);
         _textMateInstallation = Editor.InstallTextMate(_registryOptions);
         Editor.TextArea.TextView.BackgroundRenderers.Add(_diagnosticRenderer);
+        Editor.TextArea.TextView.BackgroundRenderers.Add(_highlightRenderer);
 
         _suppressDirty = true;
         Editor.Text = initialText;
@@ -105,12 +107,26 @@ public sealed class DocumentEditorView : UserControl
         Editor.TextArea.Caret.PositionChanged += (_, _) =>
         {
             UpdateBreadcrumb();
+            UpdateHighlights();
             CaretChanged?.Invoke(this, EventArgs.Empty);
+        };
+        Editor.TextArea.SelectionChanged += (_, _) => UpdateHighlights();
+        Editor.PointerWheelChanged += (_, e) =>
+        {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                ZoomBy(e.Delta.Y > 0 ? 1 : -1);
+                e.Handled = true;
+            }
         };
         Editor.TextArea.TextEntered += async (_, e) =>
         {
             if (e.Text == ".")
+            {
                 await ShowCompletionsAsync();
+                return;
+            }
+            HandleAutoClosePair(e.Text);
         };
         Editor.KeyDown += async (_, e) =>
         {
@@ -178,6 +194,45 @@ public sealed class DocumentEditorView : UserControl
                 e.Handled = true;
                 MoveCurrentLine(up: false);
             }
+            else if (ctrl && shift && e.Key == Key.K)
+            {
+                e.Handled = true;
+                DeleteCurrentLine();
+            }
+            else if (ctrl && e.Key == Key.J)
+            {
+                e.Handled = true;
+                JoinLines();
+            }
+            else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add))
+            {
+                e.Handled = true;
+                ZoomBy(1);
+            }
+            else if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract))
+            {
+                e.Handled = true;
+                ZoomBy(-1);
+            }
+            else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0))
+            {
+                e.Handled = true;
+                Editor.FontSize = 14;
+            }
+            else if (ctrl && e.Key == Key.B && LanguageId == "markdown")
+            {
+                e.Handled = true;
+                WrapSelection("**", "**");
+            }
+            else if (ctrl && e.Key == Key.I && LanguageId == "markdown")
+            {
+                e.Handled = true;
+                WrapSelection("*", "*");
+            }
+            else if (e.Key == Key.Back && TryDeleteAutoClosedPair())
+            {
+                e.Handled = true;
+            }
         };
 
         Editor.PointerHover += async (_, e) => await ShowHoverAtPointAsync(e);
@@ -231,6 +286,19 @@ public sealed class DocumentEditorView : UserControl
     public void MarkSaved()
     {
         IsDirty = false;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ReloadFromDisk(string diskText)
+    {
+        var caret = Math.Clamp(Editor.CaretOffset, 0, diskText.Length);
+        _suppressDirty = true;
+        Editor.Document.Text = diskText;
+        Editor.CaretOffset = caret;
+        _suppressDirty = false;
+        IsDirty = false;
+        UpdateFoldings();
+        UpdateBreadcrumb();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -767,7 +835,280 @@ public sealed class DocumentEditorView : UserControl
     {
         var name = FilePath is null ? "Untitled" : Path.GetFileName(FilePath);
         var line = Editor.TextArea.Caret.Line;
-        _breadcrumbText.Text = $"{name}  ›  {LanguageDisplayName}  ›  Ln {line}, Col {Editor.TextArea.Caret.Column}";
+        var extra = LanguageId is "markdown" or "plaintext"
+            ? $"  ›  {CountWords(Editor.Text)} words"
+            : string.Empty;
+        _breadcrumbText.Text = $"{name}  ›  {LanguageDisplayName}  ›  Ln {line}, Col {Editor.TextArea.Caret.Column}{extra}";
+    }
+
+    public void ZoomBy(double delta) => Editor.FontSize = Math.Clamp(Editor.FontSize + delta, 8, 36);
+
+    public void DeleteCurrentLine()
+    {
+        var line = Editor.Document.GetLineByOffset(Editor.CaretOffset);
+        var len = line.TotalLength;
+        Editor.Document.Remove(line.Offset, len);
+    }
+
+    public void JoinLines()
+    {
+        var line = Editor.Document.GetLineByOffset(Editor.CaretOffset);
+        if (line.LineNumber >= Editor.Document.LineCount) return;
+        var next = Editor.Document.GetLineByNumber(line.LineNumber + 1);
+        var nextTrimmed = Editor.Document.GetText(next.Offset, next.Length).TrimStart();
+        Editor.Document.Replace(line.EndOffset, next.EndOffset - line.EndOffset, " " + nextTrimmed);
+    }
+
+    public void SortLines(bool ascending)
+    {
+        var lines = GetSelectedOrAllLines(out var startOffset, out var totalLength);
+        Array.Sort(lines, StringComparer.OrdinalIgnoreCase);
+        if (!ascending) Array.Reverse(lines);
+        Editor.Document.Replace(startOffset, totalLength, string.Join(Environment.NewLine, lines));
+    }
+
+    public void RemoveDuplicateLines()
+    {
+        var lines = GetSelectedOrAllLines(out var startOffset, out var totalLength);
+        var unique = lines.Distinct(StringComparer.Ordinal).ToArray();
+        Editor.Document.Replace(startOffset, totalLength, string.Join(Environment.NewLine, unique));
+    }
+
+    public void TrimTrailingWhitespace()
+    {
+        var lines = Editor.Text.Split(["\r\n", "\n"], StringSplitOptions.None)
+            .Select(l => l.TrimEnd(' ', '\t'));
+        Editor.Document.Text = string.Join(Environment.NewLine, lines);
+    }
+
+    public void TransformSelectionCase(string mode)
+    {
+        if (Editor.SelectionLength == 0) return;
+        var sel = Editor.SelectedText;
+        var transformed = mode switch
+        {
+            "upper" => sel.ToUpperInvariant(),
+            "lower" => sel.ToLowerInvariant(),
+            "title" => System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(sel.ToLowerInvariant()),
+            "snake" => Regex.Replace(sel, @"([a-z0-9])([A-Z])", "$1_$2").Replace(' ', '_').Replace('-', '_').ToLowerInvariant(),
+            "camel" => ToCamelCase(sel),
+            _ => sel
+        };
+        Editor.Document.Replace(Editor.SelectionStart, Editor.SelectionLength, transformed);
+    }
+
+    public void ConvertIndentation(bool toSpaces)
+    {
+        var spaces = new string(' ', Editor.Options.IndentationSize);
+        Editor.Document.Text = toSpaces
+            ? Editor.Text.Replace("\t", spaces)
+            : Editor.Text.Replace(spaces, "\t");
+    }
+
+    public void SetShowWhitespace(bool show)
+    {
+        Editor.Options.ShowSpaces = show;
+        Editor.Options.ShowTabs = show;
+    }
+
+    public void SetColumnRuler(bool show, int column = 120)
+    {
+        Editor.Options.ShowColumnRulers = show;
+        Editor.Options.ColumnRulerPositions = [column];
+    }
+
+    private string[] GetSelectedOrAllLines(out int startOffset, out int totalLength)
+    {
+        if (Editor.SelectionLength > 0)
+        {
+            var startLine = Editor.Document.GetLineByOffset(Editor.SelectionStart);
+            var endLine = Editor.Document.GetLineByOffset(Editor.SelectionStart + Editor.SelectionLength);
+            startOffset = startLine.Offset;
+            totalLength = endLine.EndOffset - startOffset;
+        }
+        else
+        {
+            startOffset = 0;
+            totalLength = Editor.Document.TextLength;
+        }
+        return Editor.Document.GetText(startOffset, totalLength).Split(["\r\n", "\n"], StringSplitOptions.None);
+    }
+
+    private void WrapSelection(string prefix, string suffix)
+    {
+        var start = Editor.SelectionStart;
+        var len = Editor.SelectionLength;
+        var text = Editor.SelectedText;
+        Editor.Document.Replace(start, len, prefix + text + suffix);
+        Editor.Select(start + prefix.Length, len);
+    }
+
+    private static string ToCamelCase(string input)
+    {
+        var words = Regex.Split(input, @"[^A-Za-z0-9]+").Where(w => w.Length > 0).ToArray();
+        if (words.Length == 0) return input;
+        return words[0].ToLowerInvariant() + string.Concat(words.Skip(1).Select(w => char.ToUpperInvariant(w[0]) + w[1..].ToLowerInvariant()));
+    }
+
+    private static int CountWords(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 0;
+        return Regex.Matches(text, @"\b\w+\b").Count;
+    }
+
+    private void HandleAutoClosePair(string? entered)
+    {
+        if (string.IsNullOrEmpty(entered) || entered.Length != 1)
+            return;
+        var ch = entered[0];
+        var closing = ch switch
+        {
+            '(' => ')',
+            '[' => ']',
+            '{' => '}',
+            '"' => '"',
+            '\'' => '\'',
+            _ => '\0'
+        };
+        if (closing == '\0') return;
+
+        var offset = Editor.CaretOffset;
+        if ((ch is ')' or ']' or '}' or '"' or '\'') && offset < Editor.Document.TextLength && Editor.Document.GetCharAt(offset) == ch)
+            return;
+
+        Editor.Document.Insert(offset, closing.ToString());
+        Editor.CaretOffset = offset;
+    }
+
+    private bool TryDeleteAutoClosedPair()
+    {
+        var offset = Editor.CaretOffset;
+        if (offset <= 0 || offset >= Editor.Document.TextLength)
+            return false;
+        var prev = Editor.Document.GetCharAt(offset - 1);
+        var next = Editor.Document.GetCharAt(offset);
+        var isPair = (prev == '(' && next == ')') || (prev == '[' && next == ']') || (prev == '{' && next == '}')
+                     || (prev == '"' && next == '"') || (prev == '\'' && next == '\'');
+        if (!isPair) return false;
+        Editor.Document.Remove(offset - 1, 2);
+        return true;
+    }
+
+    private void UpdateHighlights()
+    {
+        try
+        {
+            var text = Editor.Document.Text;
+            var caret = Editor.CaretOffset;
+            var brackets = new List<(int Offset, int Length)>();
+
+            if (caret > 0 && caret <= text.Length)
+            {
+                var ch = text[caret - 1];
+                if (ch is '(' or '[' or '{')
+                {
+                    var match = FindMatchingForward(text, caret - 1, ch, ch == '(' ? ')' : ch == '[' ? ']' : '}');
+                    if (match >= 0) { brackets.Add((caret - 1, 1)); brackets.Add((match, 1)); }
+                }
+                else if (ch is ')' or ']' or '}')
+                {
+                    var match = FindMatchingBackward(text, caret - 1, ch == ')' ? '(' : ch == ']' ? '[' : '{', ch);
+                    if (match >= 0) { brackets.Add((match, 1)); brackets.Add((caret - 1, 1)); }
+                }
+            }
+
+            var occurrences = new List<(int Offset, int Length)>();
+            var word = Editor.SelectionLength > 0 && Editor.SelectionLength <= 64
+                ? Editor.SelectedText
+                : GetWordAtCaret(text, caret);
+            if (!string.IsNullOrWhiteSpace(word) && word.Length >= 2 && word.All(c => char.IsLetterOrDigit(c) || c == '_'))
+            {
+                foreach (Match m in Regex.Matches(text, $@"\b{Regex.Escape(word)}\b"))
+                {
+                    occurrences.Add((m.Index, m.Length));
+                    if (occurrences.Count >= 120) break;
+                }
+            }
+
+            _highlightRenderer.Update(brackets, occurrences);
+            Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
+        }
+        catch { }
+    }
+
+    private static int FindMatchingForward(string text, int start, char open, char close)
+    {
+        var depth = 0;
+        for (var i = start; i < text.Length; i++)
+        {
+            if (text[i] == open) depth++;
+            else if (text[i] == close && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    private static int FindMatchingBackward(string text, int start, char open, char close)
+    {
+        var depth = 0;
+        for (var i = start; i >= 0; i--)
+        {
+            if (text[i] == close) depth++;
+            else if (text[i] == open && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    private static string? GetWordAtCaret(string text, int caret)
+    {
+        if (text.Length == 0) return null;
+        var pos = Math.Clamp(caret, 0, text.Length - 1);
+        if (!char.IsLetterOrDigit(text[pos]) && text[pos] != '_' && pos > 0)
+            pos--;
+        if (!char.IsLetterOrDigit(text[pos]) && text[pos] != '_')
+            return null;
+        var start = pos;
+        while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] == '_')) start--;
+        var end = pos;
+        while (end < text.Length - 1 && (char.IsLetterOrDigit(text[end + 1]) || text[end + 1] == '_')) end++;
+        return text[start..(end + 1)];
+    }
+
+    private sealed class OccurrenceAndBracketRenderer : IBackgroundRenderer
+    {
+        private List<(int Offset, int Length)> _brackets = [];
+        private List<(int Offset, int Length)> _occurrences = [];
+
+        public KnownLayer Layer => KnownLayer.Selection;
+
+        public void Update(List<(int Offset, int Length)> brackets, List<(int Offset, int Length)> occurrences)
+        {
+            _brackets = brackets;
+            _occurrences = occurrences;
+        }
+
+        public void Draw(TextView textView, DrawingContext drawingContext)
+        {
+            if (!textView.VisualLinesValid) return;
+
+            var occBrush = new SolidColorBrush(Color.Parse("#33569CD6"));
+            foreach (var (offset, length) in _occurrences)
+            {
+                if (offset + length > textView.Document.TextLength) continue;
+                var seg = new TextSegment { StartOffset = offset, Length = length };
+                foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, seg))
+                    drawingContext.FillRectangle(occBrush, rect);
+            }
+
+            var brkBrush = new SolidColorBrush(Color.Parse("#55D5A65A"));
+            var brkPen = new Pen(new SolidColorBrush(Color.Parse("#AAD5A65A")), 1);
+            foreach (var (offset, length) in _brackets)
+            {
+                if (offset + length > textView.Document.TextLength) continue;
+                var seg = new TextSegment { StartOffset = offset, Length = length };
+                foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, seg))
+                    drawingContext.DrawRectangle(brkBrush, brkPen, rect);
+            }
+        }
     }
 
     private sealed class IdeEditorMargin(Action<int> onBreakpointClick) : AbstractMargin

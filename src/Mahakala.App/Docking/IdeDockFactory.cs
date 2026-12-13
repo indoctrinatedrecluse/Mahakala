@@ -268,6 +268,27 @@ public sealed class IdeDockFactory : Factory
             CloseDockable(doc);
     }
 
+    public void CloseEditorDocument(DocumentEditorView editor)
+    {
+        var doc = _documentDock?.VisibleDockables?
+            .OfType<Document>()
+            .FirstOrDefault(d => ReferenceEquals(d.Content, editor));
+        if (doc is not null)
+            CloseDockable(doc);
+    }
+
+    public void SetZenMode(bool enabled)
+    {
+        if (_leftDock is not null)
+            _leftDock.Proportion = enabled ? 0.0 : 0.22;
+        if (_bottomDock is not null && (_documentDock?.VisibleDockables?.Count ?? 0) > 0)
+        {
+            _bottomDock.Proportion = enabled ? 0.0 : 0.30;
+            if (_documentDock is not null)
+                _documentDock.Proportion = enabled ? 1.0 : 0.70;
+        }
+    }
+
     public void UpdateProblemsCount(int count)
     {
         if (_problemsTool is not null)

@@ -31,11 +31,16 @@
                         <MenuItem Header="_Open File..." Click="CommandMenu_OnClick" Tag="file.open" InputGesture="Ctrl+O" />
                         <MenuItem Header="Open _Solution / Workspace..." Click="CommandMenu_OnClick" Tag="file.openSolution" InputGesture="Ctrl+Alt+O" />
                         <MenuItem Header="Open _Folder..." Click="CommandMenu_OnClick" Tag="file.openFolder" InputGesture="Ctrl+Shift+O" />
+                        <MenuItem x:Name="RecentMenu" Header="Open _Recent" />
                         <MenuItem Header="_Quick Open File..." Click="CommandMenu_OnClick" Tag="nav.quickOpen" InputGesture="Ctrl+P" />
                         <Separator />
                         <MenuItem Header="_Save" Click="CommandMenu_OnClick" Tag="file.save" InputGesture="Ctrl+S" />
                         <MenuItem Header="Save _As..." Click="CommandMenu_OnClick" Tag="file.saveAs" InputGesture="Ctrl+Shift+S" />
                         <MenuItem Header="_Close Tab" Click="CommandMenu_OnClick" Tag="file.closeTab" InputGesture="Ctrl+W" />
+                        <MenuItem Header="Reopen Closed _Tab" Click="CommandMenu_OnClick" Tag="file.reopenTab" InputGesture="Ctrl+Shift+T" />
+                        <MenuItem Header="Close _Other Tabs" Click="CommandMenu_OnClick" Tag="file.closeOthers" />
+                        <MenuItem Header="Close _Saved Tabs" Click="CommandMenu_OnClick" Tag="file.closeSaved" />
+                        <MenuItem Header="Close _All Tabs" Click="CommandMenu_OnClick" Tag="file.closeAll" />
                         <Separator />
                         <MenuItem Header="_Preferences / Settings..." Click="CommandMenu_OnClick" Tag="file.settings" InputGesture="Ctrl+OemComma" />
                         <Separator />
@@ -56,6 +61,24 @@
                         <MenuItem Header="Find in _Files..." Click="CommandMenu_OnClick" Tag="edit.findInFiles" InputGesture="Ctrl+Shift+F" />
                         <MenuItem Header="Search _Everywhere (Symbols &amp; Files)..." Click="CommandMenu_OnClick" Tag="nav.searchEverywhere" InputGesture="Ctrl+T" />
                         <MenuItem Header="Quick _Fix / Lightbulb" Click="CommandMenu_OnClick" Tag="edit.quickFix" InputGesture="Ctrl+OemPeriod" />
+                        <MenuItem Header="_Line &amp; Text">
+                            <MenuItem Header="_Delete Line" Click="CommandMenu_OnClick" Tag="edit.deleteLine" InputGesture="Ctrl+Shift+K" />
+                            <MenuItem Header="_Join Lines" Click="CommandMenu_OnClick" Tag="edit.joinLines" InputGesture="Ctrl+J" />
+                            <MenuItem Header="Sort Lines (_A → Z)" Click="CommandMenu_OnClick" Tag="edit.sortAsc" />
+                            <MenuItem Header="Sort Lines (_Z → A)" Click="CommandMenu_OnClick" Tag="edit.sortDesc" />
+                            <MenuItem Header="_Remove Duplicate Lines" Click="CommandMenu_OnClick" Tag="edit.dedupeLines" />
+                            <MenuItem Header="_Trim Trailing Whitespace" Click="CommandMenu_OnClick" Tag="edit.trimWhitespace" />
+                            <Separator />
+                            <MenuItem Header="Transform to _UPPERCASE" Click="CommandMenu_OnClick" Tag="edit.caseUpper" />
+                            <MenuItem Header="Transform to _lowercase" Click="CommandMenu_OnClick" Tag="edit.caseLower" />
+                            <MenuItem Header="Transform to _Title Case" Click="CommandMenu_OnClick" Tag="edit.caseTitle" />
+                            <MenuItem Header="Transform to _camelCase" Click="CommandMenu_OnClick" Tag="edit.caseCamel" />
+                            <MenuItem Header="Transform to _snake_case" Click="CommandMenu_OnClick" Tag="edit.caseSnake" />
+                            <Separator />
+                            <MenuItem Header="Convert Tabs to _Spaces" Click="CommandMenu_OnClick" Tag="edit.tabsToSpaces" />
+                            <MenuItem Header="Toggle Show _Whitespace" Click="CommandMenu_OnClick" Tag="edit.toggleWhitespace" />
+                            <MenuItem Header="Toggle Column _Ruler (120)" Click="CommandMenu_OnClick" Tag="edit.toggleRuler" />
+                        </MenuItem>
                         <Separator />
                         <MenuItem Header="Trigger _Completion" Click="CommandMenu_OnClick" Tag="edit.complete" InputGesture="Ctrl+Space" />
                         <MenuItem Header="_Go to Definition" Click="CommandMenu_OnClick" Tag="edit.definition" InputGesture="F12" />
@@ -65,6 +88,24 @@
                         <MenuItem Header="Find in _Files..." Click="CommandMenu_OnClick" Tag="edit.findInFiles" InputGesture="Ctrl+Shift+F" />
                         <MenuItem Header="Search _Everywhere (Symbols &amp; Files)..." Click="CommandMenu_OnClick" Tag="nav.searchEverywhere" InputGesture="Ctrl+T" />
                         <MenuItem Header="Quick _Fix / Lightbulb" Click="CommandMenu_OnClick" Tag="edit.quickFix" InputGesture="Ctrl+OemPeriod" />
+                        <MenuItem Header="_Line &amp; Text">
+                            <MenuItem Header="_Delete Line" Click="CommandMenu_OnClick" Tag="edit.deleteLine" InputGesture="Ctrl+Shift+K" />
+                            <MenuItem Header="_Join Lines" Click="CommandMenu_OnClick" Tag="edit.joinLines" InputGesture="Ctrl+J" />
+                            <MenuItem Header="Sort Lines (_A → Z)" Click="CommandMenu_OnClick" Tag="edit.sortAsc" />
+                            <MenuItem Header="Sort Lines (_Z → A)" Click="CommandMenu_OnClick" Tag="edit.sortDesc" />
+                            <MenuItem Header="_Remove Duplicate Lines" Click="CommandMenu_OnClick" Tag="edit.dedupeLines" />
+                            <MenuItem Header="_Trim Trailing Whitespace" Click="CommandMenu_OnClick" Tag="edit.trimWhitespace" />
+                            <Separator />
+                            <MenuItem Header="Transform to _UPPERCASE" Click="CommandMenu_OnClick" Tag="edit.caseUpper" />
+                            <MenuItem Header="Transform to _lowercase" Click="CommandMenu_OnClick" Tag="edit.caseLower" />
+                            <MenuItem Header="Transform to _Title Case" Click="CommandMenu_OnClick" Tag="edit.caseTitle" />
+                            <MenuItem Header="Transform to _camelCase" Click="CommandMenu_OnClick" Tag="edit.caseCamel" />
+                            <MenuItem Header="Transform to _snake_case" Click="CommandMenu_OnClick" Tag="edit.caseSnake" />
+                            <Separator />
+                            <MenuItem Header="Convert Tabs to _Spaces" Click="CommandMenu_OnClick" Tag="edit.tabsToSpaces" />
+                            <MenuItem Header="Toggle Show _Whitespace" Click="CommandMenu_OnClick" Tag="edit.toggleWhitespace" />
+                            <MenuItem Header="Toggle Column _Ruler (120)" Click="CommandMenu_OnClick" Tag="edit.toggleRuler" />
+                        </MenuItem>
                     </MenuItem>
                     <MenuItem Header="_View">
                         <MenuItem Header="_Command Palette..." Click="CommandMenu_OnClick" Tag="view.commandPalette" InputGesture="Ctrl+Shift+P" />
@@ -102,6 +143,7 @@
                             <MenuItem Header="Dimming: Balanced (58%)" Click="CommandMenu_OnClick" Tag="bg.dim.58" />
                             <MenuItem Header="Dimming: Vivid (42%)" Click="CommandMenu_OnClick" Tag="bg.dim.42" />
                         </MenuItem>
+                        <MenuItem Header="Zen / _Focus Mode" Click="CommandMenu_OnClick" Tag="view.zenMode" InputGesture="F11" />
                         <MenuItem Header="_Reset Dock Layout" Click="CommandMenu_OnClick" Tag="view.resetLayout" />
                     </MenuItem>
                     <MenuItem Header="_Build">

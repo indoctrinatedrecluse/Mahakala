@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -51,6 +52,9 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     private readonly List<SnippetContribution> _dynamicSnippets = [];
     private readonly Dictionary<string, HashSet<int>> _breakpoints = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _promptedPreviewKinds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Stack<string> _closedTabs = new();
+    private bool _isZenMode;
+    private bool _forceClosing;
     private ThemeName _currentTheme = ThemeName.DarkPlus;
     private string? _workspaceRoot;
     private CancellationTokenSource? _buildCts;
@@ -124,17 +128,29 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _licenseService.LicenseChanged += (_, snap) => Dispatcher.UIThread.Post(() => ApplyLicenseSnapshot(snap));
         KeyDown += MainWindow_OnKeyDown;
         Opened += async (_, _) => await OnWindowOpenedAsync();
-        Closing += async (_, _) =>
+        Deactivated += async (_, _) =>
         {
-            _runCts?.Cancel();
-            _buildCts?.Cancel();
-            _background.Dispose();
-            await _terminalHost.DisposeAsync();
+            if (_settingsService.Current.AutoSaveOnFocusLoss)
+            {
+                foreach (var ed in _dockFactory.GetAllEditors().Where(e => e.IsDirty && e.FilePath is not null))
+                {
+                    try
+                    {
+                        await File.WriteAllTextAsync(ed.FilePath!, ed.Editor.Text);
+                        ed.MarkSaved();
+                    }
+                    catch { }
+                }
+            }
         };
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DropEvent, OnWindowDropAsync);
+        Closing += MainWindow_OnClosing;
 
         OpenNewSolidityDocument(StarterSolidityText);
         UpdateExtensionStatus();
         UpdateNotificationBell();
+        RebuildRecentMenu();
         NotifyExtensionIssues();
         ApplyLicenseSnapshot(_licenseService.Current);
         _logger.Log(LogLevel.Info, "MainWindow", "Mahakala IDE shell initialized.");
@@ -219,7 +235,13 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _commands.Register(new AppCommand("file.save", "Save", "File", "Ctrl+S", "Save the active document", () => SaveActiveFileAsync(forceSaveAs: false)));
         _commands.Register(new AppCommand("file.saveAs", "Save As...", "File", "Ctrl+Shift+S", "Save the active document to a new path", () => SaveActiveFileAsync(forceSaveAs: true)));
         _commands.Register(new AppCommand("file.closeTab", "Close Active Tab", "File", "Ctrl+W", "Close the active editor tab",
-            () => { _dockFactory.CloseActiveDocument(); return Task.CompletedTask; }));
+            () => _dockFactory.ActiveEditor is { } ed ? CloseEditorWithGuardAsync(ed) : Task.CompletedTask));
+        _commands.Register(new AppCommand("file.reopenTab", "Reopen Closed Tab", "File", "Ctrl+Shift+T", "Reopen the most recently closed file tab", ReopenClosedTabAsync));
+        _commands.Register(new AppCommand("file.closeOthers", "Close Other Tabs", "File", null, "Close all tabs except the active one", CloseOtherTabsAsync));
+        _commands.Register(new AppCommand("file.closeSaved", "Close Saved Tabs", "File", null, "Close all unmodified tabs", CloseSavedTabsAsync));
+        _commands.Register(new AppCommand("file.closeAll", "Close All Tabs", "File", null, "Close all open editor tabs", CloseAllTabsAsync));
+        _commands.Register(new AppCommand("file.copyPath", "Copy Active File Path", "File", null, "Copy active file path to clipboard", CopyActiveFilePathAsync));
+        _commands.Register(new AppCommand("file.revealExplorer", "Reveal Active File in Explorer", "File", null, "Highlight active file in OS file explorer", RevealActiveFileAsync));
         _commands.Register(new AppCommand("file.exit", "Exit", "File", null, "Close Mahakala",
             () => { Close(); return Task.CompletedTask; }));
 
@@ -243,6 +265,54 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             () => _dockFactory.ActiveEditor is { } ed ? ed.FormatDocumentAsync() : Task.CompletedTask));
         _commands.Register(new AppCommand("edit.findInFiles", "Find in Files", "Edit", "Ctrl+Shift+F", "Search across workspace files",
             () => { _dockFactory.ActivateTool("WorkspaceSearch"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.deleteLine", "Line: Delete Current Line", "Edit", "Ctrl+Shift+K", "Delete the line at the caret",
+            () => { _dockFactory.ActiveEditor?.DeleteCurrentLine(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.joinLines", "Line: Join Lines", "Edit", "Ctrl+J", "Join current line with the next line",
+            () => { _dockFactory.ActiveEditor?.JoinLines(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.sortAsc", "Line: Sort Lines (A → Z)", "Edit", null, "Sort selected or all lines ascending",
+            () => { _dockFactory.ActiveEditor?.SortLines(ascending: true); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.sortDesc", "Line: Sort Lines (Z → A)", "Edit", null, "Sort selected or all lines descending",
+            () => { _dockFactory.ActiveEditor?.SortLines(ascending: false); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.dedupeLines", "Line: Remove Duplicate Lines", "Edit", null, "Remove duplicate lines in selection or file",
+            () => { _dockFactory.ActiveEditor?.RemoveDuplicateLines(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.trimWhitespace", "Text: Trim Trailing Whitespace", "Edit", null, "Strip trailing spaces/tabs from every line",
+            () => { _dockFactory.ActiveEditor?.TrimTrailingWhitespace(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.caseUpper", "Transform: UPPERCASE", "Edit", null, null,
+            () => { _dockFactory.ActiveEditor?.TransformSelectionCase("upper"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.caseLower", "Transform: lowercase", "Edit", null, null,
+            () => { _dockFactory.ActiveEditor?.TransformSelectionCase("lower"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.caseTitle", "Transform: Title Case", "Edit", null, null,
+            () => { _dockFactory.ActiveEditor?.TransformSelectionCase("title"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.caseCamel", "Transform: camelCase", "Edit", null, null,
+            () => { _dockFactory.ActiveEditor?.TransformSelectionCase("camel"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.caseSnake", "Transform: snake_case", "Edit", null, null,
+            () => { _dockFactory.ActiveEditor?.TransformSelectionCase("snake"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.tabsToSpaces", "Indentation: Convert Tabs to Spaces", "Edit", null, null,
+            () => { _dockFactory.ActiveEditor?.ConvertIndentation(toSpaces: true); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.toggleWhitespace", "View: Toggle Show Whitespace", "View", null, "Show/hide space and tab markers",
+            () =>
+            {
+                var next = !_settingsService.Current.ShowWhitespace;
+                _settingsService.Current.ShowWhitespace = next;
+                _settingsService.Update(_settingsService.Current);
+                return Task.CompletedTask;
+            }));
+        _commands.Register(new AppCommand("edit.toggleRuler", "View: Toggle 120-Column Ruler", "View", null, "Show/hide vertical 120-char column guide",
+            () =>
+            {
+                var next = !_settingsService.Current.ShowColumnRuler;
+                _settingsService.Current.ShowColumnRuler = next;
+                _settingsService.Update(_settingsService.Current);
+                return Task.CompletedTask;
+            }));
+        _commands.Register(new AppCommand("view.zenMode", "Toggle Zen / Focus Mode", "View", "F11", "Hide side & bottom docks for distraction-free editing",
+            () =>
+            {
+                _isZenMode = !_isZenMode;
+                _dockFactory.SetZenMode(_isZenMode);
+                StatusText.Text = _isZenMode ? "Zen Mode enabled (F11 to exit)" : "Zen Mode disabled";
+                return Task.CompletedTask;
+            }));
 
         _commands.Register(new AppCommand("view.commandPalette", "Open Command Palette", "View", "Ctrl+Shift+P", "Search and run any command", ShowCommandPaletteAsync));
         _commands.Register(new AppCommand("view.explorer", "Show Explorer", "View", null, "Focus the workspace file tree", () => { _dockFactory.ActivateTool("Explorer"); return Task.CompletedTask; }));
@@ -433,6 +503,8 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             (true, false, false, Key.S) => "file.save",
             (true, true, false, Key.S) => "file.saveAs",
             (true, false, false, Key.W) => "file.closeTab",
+            (true, true, false, Key.T) => "file.reopenTab",
+            (false, false, false, Key.F11) => "view.zenMode",
             (true, true, false, Key.B) => "build.run",
             (true, false, false, Key.F5) => "run.start",
             (false, false, false, Key.F5) => "debug.start",
@@ -585,6 +657,8 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _dockFactory.ActivateTool("Explorer");
         WorkspaceChanged?.Invoke(this, EventArgs.Empty);
         StatusText.Text = $"Workspace opened: {path}";
+        _settingsService.RecordRecentWorkspace(path);
+        RebuildRecentMenu();
     }
 
     private async Task OpenFileAsync()
@@ -631,6 +705,8 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             editor.SetDiagnostics(_allDiagnostics);
             _dockFactory.OpenDocument(editor);
             StatusText.Text = $"Opened {Path.GetFileName(fullPath)}";
+            _settingsService.RecordRecentFile(fullPath);
+            RebuildRecentMenu();
             PromptPreviewForFile(fullPath);
         }
         catch (Exception ex)
@@ -963,6 +1039,8 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             ed.Editor.FontSize = s.EditorFontSize;
             ed.Editor.Options.IndentationSize = s.TabSize;
             ed.Editor.WordWrap = s.WordWrap;
+            ed.SetShowWhitespace(s.ShowWhitespace);
+            ed.SetColumnRuler(s.ShowColumnRuler);
         }
         if (Enum.TryParse<ThemeName>(s.EditorTheme, ignoreCase: true, out var theme))
             _ = ApplyEditorThemeAsync(theme);
@@ -1016,6 +1094,18 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             if (_licenseService.Current.IsLockedOut)
             {
                 await ShowLicenseModalAsync(isLockout: true);
+            }
+        }
+        catch { }
+
+        try
+        {
+            if (_settingsService.Current.RestoreSessionOnStartup)
+            {
+                if (!string.IsNullOrWhiteSpace(_settingsService.Current.LastWorkspace) && Directory.Exists(_settingsService.Current.LastWorkspace))
+                    await OpenWorkspaceDirectoryAsync(_settingsService.Current.LastWorkspace, discoverSolution: true);
+                foreach (var f in _settingsService.Current.LastOpenFiles.Where(File.Exists).Take(12))
+                    await OpenPathAsync(f);
             }
         }
         catch { }
@@ -1406,7 +1496,228 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     async Task IWorkspaceHostContext.RefreshWorkspaceAsync()
     {
         _fileTree.Refresh();
+        SyncOpenEditorsFromDisk();
         await _gitStudio.RefreshAsync();
+    }
+
+    private void SyncOpenEditorsFromDisk()
+    {
+        if (!_settingsService.Current.AutoSaveAiEdits)
+            return;
+        foreach (var ed in _dockFactory.GetAllEditors())
+        {
+            if (ed.FilePath is null || !File.Exists(ed.FilePath) || ed.IsDirty)
+                continue;
+            try
+            {
+                var diskText = File.ReadAllText(ed.FilePath);
+                if (!string.Equals(ed.Editor.Text, diskText, StringComparison.Ordinal))
+                    ed.ReloadFromDisk(diskText);
+            }
+            catch { }
+        }
+    }
+
+    private async void MainWindow_OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!_forceClosing)
+        {
+            var dirty = _dockFactory.GetAllEditors().Where(ed => ed.IsDirty).ToList();
+            if (dirty.Count > 0)
+            {
+                e.Cancel = true;
+                var choice = await PromptSaveUnsavedAsync(dirty.Count == 1
+                    ? $"Save changes to {Path.GetFileName(dirty[0].FilePath ?? "Untitled")}?"
+                    : $"Save changes to {dirty.Count} modified files?");
+                if (choice is null)
+                    return;
+                if (choice == true)
+                {
+                    foreach (var d in dirty)
+                    {
+                        if (d.FilePath is not null)
+                        {
+                            await File.WriteAllTextAsync(d.FilePath, d.Editor.Text);
+                            d.MarkSaved();
+                        }
+                    }
+                }
+                _forceClosing = true;
+                Close();
+                return;
+            }
+        }
+
+        _settingsService.SaveSessionFiles(_dockFactory.GetAllEditors()
+            .Where(ed => ed.FilePath is not null)
+            .Select(ed => ed.FilePath!));
+
+        _runCts?.Cancel();
+        _buildCts?.Cancel();
+        _background.Dispose();
+        await _terminalHost.DisposeAsync();
+    }
+
+    private async void OnWindowDropAsync(object? sender, DragEventArgs e)
+    {
+        try
+        {
+            var items = e.DataTransfer?.TryGetFiles();
+            if (items is null) return;
+            foreach (var item in items)
+            {
+                if (item.TryGetLocalPath() is not { } localPath)
+                    continue;
+                if (Directory.Exists(localPath))
+                    await OpenWorkspaceDirectoryAsync(localPath, discoverSolution: true);
+                else if (File.Exists(localPath))
+                    await OpenPathAsync(localPath);
+            }
+        }
+        catch { }
+    }
+
+    private async Task<bool> CloseEditorWithGuardAsync(DocumentEditorView editor)
+    {
+        if (editor.IsDirty)
+        {
+            var name = Path.GetFileName(editor.FilePath ?? "Untitled");
+            var choice = await PromptSaveUnsavedAsync($"Save changes to {name} before closing?");
+            if (choice is null)
+                return false;
+            if (choice == true)
+            {
+                if (editor.FilePath is not null)
+                {
+                    await File.WriteAllTextAsync(editor.FilePath, editor.Editor.Text);
+                    editor.MarkSaved();
+                }
+                else
+                {
+                    var saved = await SaveActiveFileAsync(forceSaveAs: true);
+                    if (!saved) return false;
+                }
+            }
+        }
+        if (editor.FilePath is not null)
+            _closedTabs.Push(editor.FilePath);
+        _dockFactory.CloseEditorDocument(editor);
+        return true;
+    }
+
+    private async Task ReopenClosedTabAsync()
+    {
+        while (_closedTabs.Count > 0)
+        {
+            var path = _closedTabs.Pop();
+            if (File.Exists(path))
+            {
+                await OpenPathAsync(path);
+                return;
+            }
+        }
+        StatusText.Text = "No recently closed tabs to reopen.";
+    }
+
+    private async Task CloseOtherTabsAsync()
+    {
+        var active = _dockFactory.ActiveEditor;
+        foreach (var ed in _dockFactory.GetAllEditors().Where(e => !ReferenceEquals(e, active)).ToList())
+        {
+            if (!await CloseEditorWithGuardAsync(ed))
+                break;
+        }
+    }
+
+    private async Task CloseSavedTabsAsync()
+    {
+        foreach (var ed in _dockFactory.GetAllEditors().Where(e => !e.IsDirty).ToList())
+            await CloseEditorWithGuardAsync(ed);
+    }
+
+    private async Task CloseAllTabsAsync()
+    {
+        foreach (var ed in _dockFactory.GetAllEditors().ToList())
+        {
+            if (!await CloseEditorWithGuardAsync(ed))
+                break;
+        }
+    }
+
+    private async Task CopyActiveFilePathAsync()
+    {
+        if (_dockFactory.ActiveEditor?.FilePath is { } path && Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(path);
+            StatusText.Text = $"Copied path: {path}";
+        }
+    }
+
+    private Task RevealActiveFileAsync()
+    {
+        if (_dockFactory.ActiveEditor?.FilePath is { } path && File.Exists(path) && OperatingSystem.IsWindows())
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        return Task.CompletedTask;
+    }
+
+    private void RebuildRecentMenu()
+    {
+        RecentMenu.Items.Clear();
+        foreach (var ws in _settingsService.Current.RecentWorkspaces.Where(Directory.Exists))
+        {
+            var item = new MenuItem { Header = $"Folder: {ws}" };
+            item.Click += async (_, _) => await OpenWorkspaceDirectoryAsync(ws, discoverSolution: true);
+            RecentMenu.Items.Add(item);
+        }
+        if (_settingsService.Current.RecentWorkspaces.Count > 0 && _settingsService.Current.RecentFiles.Count > 0)
+            RecentMenu.Items.Add(new Separator());
+        foreach (var f in _settingsService.Current.RecentFiles.Where(File.Exists))
+        {
+            var item = new MenuItem { Header = $"File: {f}" };
+            item.Click += async (_, _) => await OpenPathAsync(f);
+            RecentMenu.Items.Add(item);
+        }
+        if (RecentMenu.Items.Count == 0)
+            RecentMenu.Items.Add(new MenuItem { Header = "(Empty)", IsEnabled = false });
+    }
+
+    private async Task<bool?> PromptSaveUnsavedAsync(string prompt)
+    {
+        bool? result = null;
+        var dlg = new Window
+        {
+            Title = "Unsaved Changes",
+            Width = 400,
+            Height = 145,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = new SolidColorBrush(Color.Parse("#191C23"))
+        };
+        var saveBtn = new Button { Content = "Save", Padding = new Thickness(12, 5) };
+        var dontBtn = new Button { Content = "Don't Save", Padding = new Thickness(12, 5) };
+        var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(12, 5) };
+        saveBtn.Click += (_, _) => { result = true; dlg.Close(); };
+        dontBtn.Click += (_, _) => { result = false; dlg.Close(); };
+        cancelBtn.Click += (_, _) => { result = null; dlg.Close(); };
+
+        dlg.Content = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 12.5 },
+                new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { saveBtn, dontBtn, cancelBtn }
+                }
+            }
+        };
+        await dlg.ShowDialog(this);
+        return result;
     }
 
     void IWorkspaceHostContext.SetStatusMessage(string message)

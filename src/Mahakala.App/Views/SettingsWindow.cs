@@ -23,6 +23,10 @@ public sealed class SettingsWindow : Window
         var tabSizeBox = new NumericUpDown { Minimum = 2, Maximum = 8, Value = cur.TabSize, Increment = 2 };
         var wordWrapCheck = new CheckBox { Content = "Enable Word Wrap in Editor", IsChecked = cur.WordWrap };
         var autoSaveCheck = new CheckBox { Content = "Auto-save dirty files when window loses focus", IsChecked = cur.AutoSaveOnFocusLoss };
+        var autoSaveAiCheck = new CheckBox { Content = "Auto-save AI (BYOK / Antigravity) edits without dirty prompts", IsChecked = cur.AutoSaveAiEdits };
+        var restoreSessionCheck = new CheckBox { Content = "Restore last workspace and open tabs on startup", IsChecked = cur.RestoreSessionOnStartup };
+        var whitespaceCheck = new CheckBox { Content = "Show Whitespace (Spaces & Tabs)", IsChecked = cur.ShowWhitespace };
+        var rulerCheck = new CheckBox { Content = "Show 120-Column Vertical Ruler", IsChecked = cur.ShowColumnRuler };
 
         var bgCombo = new ComboBox
         {
@@ -54,10 +58,18 @@ public sealed class SettingsWindow : Window
                 TabSize = (int)(tabSizeBox.Value ?? 4),
                 WordWrap = wordWrapCheck.IsChecked == true,
                 AutoSaveOnFocusLoss = autoSaveCheck.IsChecked == true,
+                AutoSaveAiEdits = autoSaveAiCheck.IsChecked == true,
+                RestoreSessionOnStartup = restoreSessionCheck.IsChecked == true,
+                ShowWhitespace = whitespaceCheck.IsChecked == true,
+                ShowColumnRuler = rulerCheck.IsChecked == true,
                 BackgroundMode = bgCombo.SelectedItem?.ToString() ?? "Video",
                 BackgroundDimOpacity = dimSlider.Value,
                 EditorTheme = themeCombo.SelectedItem?.ToString() ?? "DarkPlus",
-                DefaultTerminalProfile = cur.DefaultTerminalProfile
+                DefaultTerminalProfile = cur.DefaultTerminalProfile,
+                LastWorkspace = cur.LastWorkspace,
+                LastOpenFiles = cur.LastOpenFiles,
+                RecentFiles = cur.RecentFiles,
+                RecentWorkspaces = cur.RecentWorkspaces
             });
             Close();
         };
@@ -77,6 +89,10 @@ public sealed class SettingsWindow : Window
                     tabSizeBox,
                     wordWrapCheck,
                     autoSaveCheck,
+                    autoSaveAiCheck,
+                    restoreSessionCheck,
+                    whitespaceCheck,
+                    rulerCheck,
                     new TextBlock { Text = "Editor Theme", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#AEB3BD")) },
                     themeCombo,
                     new TextBlock { Text = "Background Mode", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#AEB3BD")) },
