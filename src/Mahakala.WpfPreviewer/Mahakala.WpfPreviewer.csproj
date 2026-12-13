@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Mahakala.WpfPreviewer</AssemblyName>
+  </PropertyGroup>
+
+  <Target Name="StageWpfPreviewer" AfterTargets="Build">
+    <PropertyGroup>
+      <PreviewerOut>$(MSBuildProjectDirectory)\..\..\src\Mahakala.App\bin\$(Configuration)\net11.0\extensions\Mahakala.Extensions.WpfPreview\previewer</PreviewerOut>
+    </PropertyGroup>
+    <ItemGroup>
+      <PreviewerFiles Include="$(TargetDir)*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(PreviewerOut)" />
+    <Copy SourceFiles="@(PreviewerFiles)" DestinationFolder="$(PreviewerOut)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

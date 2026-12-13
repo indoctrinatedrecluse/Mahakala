@@ -67,17 +67,38 @@ public sealed class UpdateService(IAppLogger logger)
             string? assetName = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
+                string? fallbackUrl = null;
+                string? fallbackName = null;
                 foreach (var asset in assets.EnumerateArray())
                 {
                     var name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                     var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                    if (url is not null && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    if (url is null) continue;
+
+                    if (OperatingSystem.IsWindows())
                     {
-                        downloadUrl = url;
-                        assetName = name;
-                        break;
+                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (name.Contains("Setup", StringComparison.OrdinalIgnoreCase) || downloadUrl is null)
+                            {
+                                downloadUrl = url;
+                                assetName = name;
+                            }
+                        }
+                        else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && fallbackUrl is null)
+                        {
+                            fallbackUrl = url;
+                            fallbackName = name;
+                        }
+                    }
+                    else if (name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloadUrl ??= url;
+                        assetName ??= name;
                     }
                 }
+                downloadUrl ??= fallbackUrl;
+                assetName ??= fallbackName;
             }
 
             var isNewer = IsNewerVersion(latestClean, CurrentVersion);

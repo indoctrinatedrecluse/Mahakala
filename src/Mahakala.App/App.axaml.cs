@@ -20,7 +20,8 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         var logger = new AppLogger();
-        RegisterGlobalExceptionHandlers(logger);
+        var notifications = new NotificationService();
+        RegisterGlobalExceptionHandlers(logger, notifications);
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -39,6 +40,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 logger.Log(LogLevel.Error, "Startup", $"Extension refresh failed: {ex.Message}");
+                notifications.Notify(NotificationSeverity.Error, "Extension Host Error", ex.Message, "ExtensionHost");
             }
 
             var commands = new CommandRegistry();
@@ -46,9 +48,11 @@ public partial class App : Application
             var gitHubService = new GitHubService(processRunner, logger);
             var licenseService = new LicenseService(logger);
             var updateService = new UpdateService(logger);
+            var solutionService = new SolutionWorkspaceService();
             updateService.CleanupOldInstallers();
 
-            var mainWindow = new MainWindow(extensions, commands, gitService, gitHubService, licenseService, updateService, logger);
+            var mainWindow = new MainWindow(extensions, commands, gitService, gitHubService, licenseService, updateService,
+                notifications, solutionService, processRunner, compilerResolver, logger);
             desktop.MainWindow = mainWindow;
             desktop.Exit += async (_, _) =>
             {
@@ -67,12 +71,15 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static void RegisterGlobalExceptionHandlers(AppLogger logger)
+    private static void RegisterGlobalExceptionHandlers(AppLogger logger, NotificationService notifications)
     {
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception ex)
+            {
                 logger.Log(LogLevel.Error, "AppDomain", $"Unhandled exception: {ex}");
+                notifications.Notify(NotificationSeverity.Error, "Unexpected Error", ex.Message, "AppDomain");
+            }
         };
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
@@ -84,6 +91,7 @@ public partial class App : Application
         Dispatcher.UIThread.UnhandledException += (_, args) =>
         {
             logger.Log(LogLevel.Error, "UIThread", $"Unhandled UI exception: {args.Exception}");
+            notifications.Notify(NotificationSeverity.Error, "UI Error Recovered", args.Exception.Message, "UI");
             args.Handled = true;
         };
     }

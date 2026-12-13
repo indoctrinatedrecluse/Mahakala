@@ -1,0 +1,9 @@
+{
+  "id": "mahakala.extensions.webpreview",
+  "name": "Web, Blazor & HTML Live Preview",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.WebPreview.dll",
+  "entryPoint": "Mahakala.Extensions.WebPreview.WebPreviewExtension",
+  "capabilities": ["panel:WebPreview"]
+}

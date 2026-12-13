@@ -1,0 +1,9 @@
+{
+  "id": "mahakala.extensions.solutionexplorer",
+  "name": "Solution & Dependency Explorer",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.SolutionExplorer.dll",
+  "entryPoint": "Mahakala.Extensions.SolutionExplorer.SolutionExplorerExtension",
+  "capabilities": ["panel:SolutionExplorer"]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "mahakala.extensions.wpfpreview",
+  "name": "WPF Out-of-Process XAML Previewer",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.WpfPreview.dll",
+  "entryPoint": "Mahakala.Extensions.WpfPreview.WpfPreviewExtension",
+  "capabilities": ["panel:WpfPreview"]
+}

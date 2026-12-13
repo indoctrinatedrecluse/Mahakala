@@ -24,6 +24,18 @@ public sealed class DotNetExtension : IMahakalaExtension
             "csharp",
             "C# / .NET",
             [".cs", ".csx"]));
+        context.RegisterLanguage(new LanguageContribution(
+            "fsharp",
+            "F# / .NET",
+            [".fs", ".fsx", ".fsi"]));
+        context.RegisterLanguage(new LanguageContribution(
+            "vb",
+            "Visual Basic .NET",
+            [".vb"]));
+        context.RegisterLanguage(new LanguageContribution(
+            "razor",
+            "Razor / Blazor",
+            [".razor", ".cshtml"]));
         context.RegisterBuildProvider(new DotNetBuildProvider(context.CompilerResolver, context.ProcessRunner, context.Logger));
         context.RegisterLanguageService(_languageService);
 

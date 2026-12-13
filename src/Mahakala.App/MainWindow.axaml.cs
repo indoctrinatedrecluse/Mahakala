@@ -30,6 +30,10 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     private readonly GitHubService _gitHubService;
     private readonly LicenseService _licenseService;
     private readonly UpdateService _updateService;
+    private readonly NotificationService _notifications;
+    private readonly SolutionWorkspaceService _solutionService;
+    private readonly IProcessRunner _processRunner;
+    private readonly ICompilerResolver _compilerResolver;
     private readonly IAppLogger _logger;
 
     private readonly FileTreeView _fileTree;
@@ -45,9 +49,11 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     private readonly List<BuildDiagnostic> _allDiagnostics = [];
     private readonly List<SnippetContribution> _dynamicSnippets = [];
     private readonly Dictionary<string, HashSet<int>> _breakpoints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _promptedPreviewKinds = new(StringComparer.OrdinalIgnoreCase);
     private ThemeName _currentTheme = ThemeName.DarkPlus;
     private string? _workspaceRoot;
     private CancellationTokenSource? _buildCts;
+    private CancellationTokenSource? _runCts;
 
     public event EventHandler? WorkspaceChanged;
     public event EventHandler? ActiveDocumentChanged;
@@ -59,6 +65,10 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         GitHubService gitHubService,
         LicenseService licenseService,
         UpdateService updateService,
+        NotificationService notifications,
+        SolutionWorkspaceService solutionService,
+        IProcessRunner processRunner,
+        ICompilerResolver compilerResolver,
         IAppLogger logger)
     {
         _extensions = extensions;
@@ -67,6 +77,10 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _gitHubService = gitHubService;
         _licenseService = licenseService;
         _updateService = updateService;
+        _notifications = notifications;
+        _solutionService = solutionService;
+        _processRunner = processRunner;
+        _compilerResolver = compilerResolver;
         _logger = logger;
 
         InitializeComponent();
@@ -97,18 +111,26 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         WireViewEvents();
         RegisterCommands();
 
+        NotificationOverlayHost.Children.Add(new NotificationToastOverlay(_notifications));
+        _notifications.HistoryChanged += (_, _) => Dispatcher.UIThread.Post(UpdateNotificationBell);
+        _solutionService.Changed += (_, sol) => Dispatcher.UIThread.Post(() => UpdateSolutionStatus(sol));
+
         _extensions.Changed += OnExtensionsChanged;
         _licenseService.LicenseChanged += (_, snap) => Dispatcher.UIThread.Post(() => ApplyLicenseSnapshot(snap));
         KeyDown += MainWindow_OnKeyDown;
         Opened += async (_, _) => await OnWindowOpenedAsync();
         Closing += async (_, _) =>
         {
+            _runCts?.Cancel();
+            _buildCts?.Cancel();
             _background.Dispose();
             await _terminalHost.DisposeAsync();
         };
 
         OpenNewSolidityDocument(StarterSolidityText);
         UpdateExtensionStatus();
+        UpdateNotificationBell();
+        NotifyExtensionIssues();
         ApplyLicenseSnapshot(_licenseService.Current);
         _logger.Log(LogLevel.Info, "MainWindow", "Mahakala IDE shell initialized.");
     }
@@ -177,7 +199,10 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _commands.Register(new AppCommand("file.new", "New Solidity File", "File", "Ctrl+N", "Create a new scratch Solidity buffer",
             () => { OpenNewSolidityDocument(string.Empty); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("file.open", "Open File...", "File", "Ctrl+O", "Open a source file", OpenFileAsync));
+        _commands.Register(new AppCommand("file.openSolution", "Open Solution / Workspace...", "File", "Ctrl+Alt+O", "Open a .sln, .slnx, .csproj, .fsproj, or .vbproj", OpenSolutionAsync));
         _commands.Register(new AppCommand("file.openFolder", "Open Folder...", "File", "Ctrl+Shift+O", "Open a workspace folder", OpenFolderAsync));
+        _commands.Register(new AppCommand("nav.quickOpen", "Quick Open File...", "Navigation", "Ctrl+P", "Fuzzy-search and open a workspace file", ShowQuickOpenAsync));
+        _commands.Register(new AppCommand("nav.gotoLine", "Go to Line...", "Navigation", "Ctrl+G", "Jump to a line number in the active editor", ShowGoToLineAsync));
         _commands.Register(new AppCommand("file.save", "Save", "File", "Ctrl+S", "Save the active document", () => SaveActiveFileAsync(forceSaveAs: false)));
         _commands.Register(new AppCommand("file.saveAs", "Save As...", "File", "Ctrl+Shift+S", "Save the active document to a new path", () => SaveActiveFileAsync(forceSaveAs: true)));
         _commands.Register(new AppCommand("file.closeTab", "Close Active Tab", "File", "Ctrl+W", "Close the active editor tab",
@@ -219,8 +244,15 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _commands.Register(new AppCommand("view.resetLayout", "Reset Dock Layout", "View", null, "Restore default docking arrangement",
             () => { InitializeDockLayout(); OpenNewSolidityDocument(StarterSolidityText); return Task.CompletedTask; }));
 
-        _commands.Register(new AppCommand("build.run", "Build Active File", "Build", "Ctrl+Shift+B", "Compile or analyze the active file", BuildActiveAsync));
+        _commands.Register(new AppCommand("build.run", "Build Solution / Active File", "Build", "Ctrl+Shift+B", "Build active .NET solution/project or active file", BuildActiveAsync));
+        _commands.Register(new AppCommand("build.rebuild", "Rebuild Solution", "Build", null, "Clean and rebuild the active .NET solution/project", RebuildSolutionAsync));
+        _commands.Register(new AppCommand("build.clean", "Clean Solution", "Build", null, "Clean build artifacts for the active .NET solution/project", CleanSolutionAsync));
         _commands.Register(new AppCommand("build.cancel", "Cancel Active Build", "Build", null, "Cancel the running build", CancelBuildAsync));
+        _commands.Register(new AppCommand("run.start", "Run Without Debugging", "Build", "Ctrl+F5", "Run active .NET startup project or active script", RunWithoutDebuggingAsync));
+        _commands.Register(new AppCommand("debug.start", "Start Debugging", "Build", "F5", "Launch DAP debugger for active .NET project", StartDebuggingAsync));
+        _commands.Register(new AppCommand("run.stop", "Stop Running / Debugging", "Build", "Shift+F5", "Stop active build or running process", StopRunningOrBuildAsync));
+        _commands.Register(new AppCommand("view.notifications", "Show Notifications", "View", null, "Open notification history",
+            () => { new NotificationCenterWindow(_notifications).Show(this); return Task.CompletedTask; }));
 
         _commands.Register(new AppCommand("tools.extensions", "Open Extension Manager", "Tools", null, "Inspect, enable, disable, or rescan extensions",
             () => { new ExtensionManagerWindow(_extensions).Show(this); return Task.CompletedTask; }));
@@ -253,6 +285,12 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             () => { _dockFactory.ActivateTool("SnippetStudio"); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("tools.axamlPreview", "Open AXAML Live Preview", "Tools", null, "Preview active .axaml file",
             () => { _dockFactory.ActivateTool("AvaloniaPreview"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.webPreview", "Open Web & Blazor Live Preview", "Tools", null, "Preview localhost URLs, HTML, and Markdown in embedded WebView",
+            () => { _dockFactory.ActivateTool("WebPreview"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.wpfPreview", "Open WPF XAML Previewer", "Tools", null, "Render WPF .xaml files via out-of-process Windows designer host",
+            () => { _dockFactory.ActivateTool("WpfPreview"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("preview.active", "Preview Active File / UI Stack", "View", null, "Open AXAML, WPF, Web/Blazor, or MAUI Hot Reload preview for current context",
+            PreviewActiveStackAsync));
         _commands.Register(new AppCommand("tools.themeStudio", "Open Harmonic Duality Theme Studio", "Tools", null, "Visual theme and Skia ember canvas",
             () => { _dockFactory.ActivateTool("ThemeStudio"); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("tools.portMonitor", "Open Local Ports & Processes", "Tools", null, "Inspect listening TCP ports and running processes",
@@ -263,6 +301,18 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             () => { _dockFactory.ActivateTool("DockerStudio"); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("tools.envSecrets", "Open Workspace .env & Secrets Auditor", "Tools", null, "Audit, mask/reveal, and edit workspace .env files",
             () => { _dockFactory.ActivateTool("EnvSecrets"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.solutionExplorer", "Open Solution & Dependency Explorer", "Tools", null, "Inspect .sln/.slnx projects, dependencies, and startup project",
+            () => { _dockFactory.ActivateTool("SolutionExplorer"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.roslynRefactor", "Open Roslyn Analyzers & Refactoring Studio", "Tools", null, "Inspect Roslyn code metrics, analyzers, and quick fixes",
+            () => { _dockFactory.ActivateTool("RoslynRefactor"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.nugetAudit", "Open NuGet Vulnerability & Outdated Audit", "Tools", null, "Audit vulnerable, deprecated, and outdated NuGet packages",
+            () => { _dockFactory.ActivateTool("NuGetAudit"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.launchProfiles", "Open Launch Profiles & User Secrets Studio", "Tools", null, "Edit launchSettings.json profiles and manage dotnet user-secrets",
+            () => { _dockFactory.ActivateTool("LaunchProfiles"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.coverageBench", "Open Code Coverage & Benchmark Runner", "Tools", null, "Collect XPlat Cobertura code coverage and run benchmarks",
+            () => { _dockFactory.ActivateTool("CoverageBench"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.gitBlameDiff", "Open Git Blame & File History", "Tools", null, "Inspect line-by-line git blame and commit diffs",
+            () => { _dockFactory.ActivateTool("GitBlameDiff"); return Task.CompletedTask; }));
 
         foreach (var extCmd in _extensions.Snapshot.Commands)
         {
@@ -304,6 +354,10 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _commands.Register(new AppCommand("bg.dim.42", "Background Dimming: Vivid (42%)", "View", null, null,
             () => { _background.ApplyDimOpacity(0.42); return Task.CompletedTask; }));
 
+        _commands.Register(new AppCommand("help.docs", "Documentation...", "Help", null, "Searchable Mahakala IDE documentation",
+            () => { new DocumentationWindow().Show(this); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("help.shortcuts", "Keyboard Shortcuts...", "Help", null, "Searchable keyboard shortcuts reference",
+            () => { new ShortcutsWindow(_commands).Show(this); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("help.license", "License & Activation...", "Help", null, "Manage license key, HWID, and view LICENSE agreement",
             () => ShowLicenseModalAsync(isLockout: _licenseService.Current.IsLockedOut)));
         _commands.Register(new AppCommand("help.updates", "Check for Updates...", "Help", null, "Check GitHub Releases for a newer Mahakala version",
@@ -349,22 +403,32 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     {
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
 
-        string? commandId = (ctrl, shift, e.Key) switch
+        string? commandId = (ctrl, shift, alt, e.Key) switch
         {
-            (true, true, Key.P) or (false, false, Key.F1) => "view.commandPalette",
-            (true, false, Key.N) => "file.new",
-            (true, false, Key.O) => "file.open",
-            (true, true, Key.O) => "file.openFolder",
-            (true, false, Key.S) => "file.save",
-            (true, true, Key.S) => "file.saveAs",
-            (true, false, Key.W) => "file.closeTab",
-            (true, true, Key.B) => "build.run",
-            (true, true, Key.F) => "edit.findInFiles",
-            (false, false, Key.F2) => "edit.rename",
-            (false, true, Key.F12) => "edit.references",
-            (false, false, Key.F9) => "debug.toggleBreakpoint",
-            (true, false, Key.OemTilde) => "view.terminal",
+            (true, true, false, Key.P) or (false, false, false, Key.F1) => "view.commandPalette",
+            (true, false, false, Key.P) => "nav.quickOpen",
+            (true, false, false, Key.G) => "nav.gotoLine",
+            (true, false, false, Key.N) => "file.new",
+            (true, false, false, Key.O) => "file.open",
+            (true, false, true, Key.O) => "file.openSolution",
+            (true, true, false, Key.O) => "file.openFolder",
+            (true, false, false, Key.S) => "file.save",
+            (true, true, false, Key.S) => "file.saveAs",
+            (true, false, false, Key.W) => "file.closeTab",
+            (true, true, false, Key.B) => "build.run",
+            (true, false, false, Key.F5) => "run.start",
+            (false, false, false, Key.F5) => "debug.start",
+            (false, true, false, Key.F5) => "run.stop",
+            (true, true, false, Key.F) => "edit.findInFiles",
+            (true, true, false, Key.E) => "view.explorer",
+            (true, true, false, Key.G) => "view.gitStudio",
+            (true, true, false, Key.X) => "tools.extensions",
+            (false, false, false, Key.F2) => "edit.rename",
+            (false, true, false, Key.F12) => "edit.references",
+            (false, false, false, Key.F9) => "debug.toggleBreakpoint",
+            (true, false, false, Key.OemTilde) => "view.terminal",
             _ => null
         };
 
@@ -442,19 +506,58 @@ public partial class MainWindow : Window, IWorkspaceHostContext
                 return;
             }
 
-            _workspaceRoot = path;
-            _fileTree.SetWorkspaceRoot(path);
-            _terminalHost.SetWorkingDirectory(path);
-            await _gitStudio.SetWorkingDirectoryAsync(path);
-            _dockFactory.ActivateTool("Explorer");
-            WorkspaceChanged?.Invoke(this, EventArgs.Empty);
-            StatusText.Text = $"Workspace opened: {path}";
+            await OpenWorkspaceDirectoryAsync(path, discoverSolution: true);
         }
         catch (Exception ex)
         {
             _logger.Log(LogLevel.Error, "Workspace", $"Open folder failed: {ex.Message}");
             StatusText.Text = $"Could not open folder: {ex.Message}";
+            _notifications.Notify(NotificationSeverity.Error, "Open Folder Failed", ex.Message, "Workspace");
         }
+    }
+
+    private async Task OpenSolutionAsync()
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open .NET / Visual Studio Solution or Project",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Solutions & Projects") { Patterns = ["*.slnx", "*.sln", "*.csproj", "*.fsproj", "*.vbproj"] },
+                    new FilePickerFileType("All files") { Patterns = ["*.*"] }
+                ]
+            });
+            if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path)
+                return;
+
+            var sol = _solutionService.LoadFromSolutionOrProject(path);
+            await OpenWorkspaceDirectoryAsync(sol.RootDirectory, discoverSolution: false);
+            var label = Path.GetFileName(sol.SolutionPath ?? path);
+            _notifications.Notify(NotificationSeverity.Success, "Solution Loaded",
+                $"{label} ({sol.Projects.Count} project(s), startup: {sol.StartupProject?.Name ?? "none"})",
+                "Solution");
+        }
+        catch (Exception ex)
+        {
+            _logger.Log(LogLevel.Error, "Solution", $"Open solution failed: {ex.Message}");
+            _notifications.Notify(NotificationSeverity.Error, "Open Solution Failed", ex.Message, "Solution");
+        }
+    }
+
+    private async Task OpenWorkspaceDirectoryAsync(string path, bool discoverSolution)
+    {
+        _workspaceRoot = path;
+        _fileTree.SetWorkspaceRoot(path);
+        _terminalHost.SetWorkingDirectory(path);
+        await _gitStudio.SetWorkingDirectoryAsync(path);
+        if (discoverSolution)
+            _solutionService.DiscoverInFolder(path);
+        _dockFactory.ActivateTool("Explorer");
+        WorkspaceChanged?.Invoke(this, EventArgs.Empty);
+        StatusText.Text = $"Workspace opened: {path}";
     }
 
     private async Task OpenFileAsync()
@@ -501,6 +604,7 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             editor.SetDiagnostics(_allDiagnostics);
             _dockFactory.OpenDocument(editor);
             StatusText.Text = $"Opened {Path.GetFileName(fullPath)}";
+            PromptPreviewForFile(fullPath);
         }
         catch (Exception ex)
         {
@@ -658,6 +762,187 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         return Task.CompletedTask;
     }
 
+    private async Task CleanSolutionAsync() => await RunDotNetTargetAsync("clean", "Cleaning solution...");
+
+    private async Task RebuildSolutionAsync()
+    {
+        await RunDotNetTargetAsync("clean", "Cleaning solution...");
+        await RunDotNetTargetAsync("build", "Rebuilding solution...");
+    }
+
+    private async Task RunDotNetTargetAsync(string verb, string statusLabel)
+    {
+        var target = _solutionService.Current?.SolutionPath ?? _solutionService.Current?.StartupProject?.FullPath;
+        if (target is null && _workspaceRoot is null)
+        {
+            _notifications.Notify(NotificationSeverity.Warning, "No .NET Solution",
+                "Open a .sln/.slnx/.csproj or workspace folder first.", "Build");
+            return;
+        }
+
+        var dotnet = await _compilerResolver.ResolveAsync(new CompilerRequest("dotnet", _workspaceRoot ?? Path.GetDirectoryName(target)!));
+        if (!dotnet.IsResolved || dotnet.Toolchain is null)
+        {
+            _notifications.Notify(NotificationSeverity.Error, ".NET SDK Missing", dotnet.Message, "Build",
+                "Toolchain Health", () => _dockFactory.ActivateTool("ToolchainHealth"));
+            return;
+        }
+
+        _buildOutputView.Clear();
+        _dockFactory.ActivateTool("BuildOutput");
+        _buildCts = new CancellationTokenSource();
+        StopRunButton.IsVisible = true;
+        StatusText.Text = statusLabel;
+        var args = target is not null ? new[] { verb, target } : new[] { verb };
+        var progress = new Progress<ProcessOutputLine>(line =>
+            Dispatcher.UIThread.Post(() => _buildOutputView.AddLine((line.IsError ? "[stderr] " : "") + line.Text)));
+        try
+        {
+            var res = await _processRunner.RunAsync(
+                new ProcessRequest(dotnet.Toolchain.ExecutablePath, args, _workspaceRoot ?? Path.GetDirectoryName(target)!),
+                progress, _buildCts.Token);
+            StatusText.Text = res.ExitCode == 0 ? $".NET {verb} succeeded" : $".NET {verb} failed (exit {res.ExitCode})";
+            if (res.ExitCode != 0)
+                _notifications.Notify(NotificationSeverity.Error, $".NET {verb} Failed", $"Exit code {res.ExitCode}. Check Build Output.", "Build");
+            else
+                _notifications.Notify(NotificationSeverity.Success, $".NET {verb} Succeeded", Path.GetFileName(target ?? _workspaceRoot) ?? "Workspace", "Build");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = $"{verb} canceled";
+        }
+        finally
+        {
+            StopRunButton.IsVisible = false;
+            _buildCts?.Dispose();
+            _buildCts = null;
+        }
+    }
+
+    private async Task RunWithoutDebuggingAsync()
+    {
+        var startup = _solutionService.Current?.StartupProject;
+        if (startup is null)
+        {
+            if (_dockFactory.ActiveEditor?.FilePath is { } activeFile)
+            {
+                var ext = Path.GetExtension(activeFile).ToLowerInvariant();
+                if (ext == ".py")
+                {
+                    await RunExternalCommandAsync("python", [activeFile], Path.GetDirectoryName(activeFile)!);
+                    return;
+                }
+                if (ext is ".js" or ".mjs")
+                {
+                    await RunExternalCommandAsync("node", [activeFile], Path.GetDirectoryName(activeFile)!);
+                    return;
+                }
+            }
+            _notifications.Notify(NotificationSeverity.Warning, "No Startup Project",
+                "Open a .NET solution or runnable .csproj via File -> Open Solution/Workspace...", "Run");
+            return;
+        }
+
+        var dotnet = await _compilerResolver.ResolveAsync(new CompilerRequest("dotnet", Path.GetDirectoryName(startup.FullPath)!));
+        if (!dotnet.IsResolved || dotnet.Toolchain is null)
+        {
+            _notifications.Notify(NotificationSeverity.Error, ".NET SDK Missing", dotnet.Message, "Run",
+                "Toolchain Health", () => _dockFactory.ActivateTool("ToolchainHealth"));
+            return;
+        }
+
+        await RunExternalCommandAsync(dotnet.Toolchain.ExecutablePath, ["run", "--project", startup.FullPath],
+            Path.GetDirectoryName(startup.FullPath)!);
+    }
+
+    private async Task RunExternalCommandAsync(string exe, IReadOnlyList<string> args, string workingDir)
+    {
+        if (_runCts is not null)
+        {
+            _notifications.Notify(NotificationSeverity.Info, "Already Running", "Stop the active run first (Shift+F5).", "Run");
+            return;
+        }
+
+        _buildOutputView.Clear();
+        _dockFactory.ActivateTool("BuildOutput");
+        _buildOutputView.AddLine($"Running: {exe} {string.Join(" ", args)}");
+        _runCts = new CancellationTokenSource();
+        StopRunButton.IsVisible = true;
+        StatusText.Text = $"Running {Path.GetFileName(exe)}...";
+        var progress = new Progress<ProcessOutputLine>(line =>
+            Dispatcher.UIThread.Post(() => _buildOutputView.AddLine((line.IsError ? "[stderr] " : "") + line.Text)));
+        try
+        {
+            var res = await _processRunner.RunAsync(new ProcessRequest(exe, args, workingDir), progress, _runCts.Token);
+            StatusText.Text = $"Process exited with code {res.ExitCode}";
+        }
+        catch (OperationCanceledException)
+        {
+            _buildOutputView.AddLine("[stopped] Process terminated by user.");
+            StatusText.Text = "Run stopped";
+        }
+        catch (Exception ex)
+        {
+            _notifications.Notify(NotificationSeverity.Error, "Run Failed", ex.Message, "Run");
+        }
+        finally
+        {
+            StopRunButton.IsVisible = false;
+            _runCts?.Dispose();
+            _runCts = null;
+        }
+    }
+
+    private Task StartDebuggingAsync()
+    {
+        _dockFactory.ActivateTool("Debugger");
+        StatusText.Text = "Debugger ready (set breakpoints with F9, then launch in Debugger panel)";
+        return Task.CompletedTask;
+    }
+
+    private Task StopRunningOrBuildAsync()
+    {
+        _buildCts?.Cancel();
+        _runCts?.Cancel();
+        StatusText.Text = "Stopping active process...";
+        return Task.CompletedTask;
+    }
+
+    private async Task ShowQuickOpenAsync()
+    {
+        var root = _workspaceRoot ?? Environment.CurrentDirectory;
+        var win = new QuickOpenWindow(root, OpenPathAsync);
+        await win.ShowDialog(this);
+    }
+
+    private async Task ShowGoToLineAsync()
+    {
+        var editor = _dockFactory.ActiveEditor;
+        if (editor is null) return;
+
+        var box = new TextBox { PlaceholderText = $"Line number (1 - {editor.Editor.Document.LineCount})", FontSize = 13 };
+        var dialog = new Window
+        {
+            Title = "Go to Line",
+            Width = 340,
+            Height = 120,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = new SolidColorBrush(Color.Parse("#151820"))
+        };
+        var goBtn = new Button { Content = "Go", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Padding = new Thickness(12, 5) };
+        void Submit()
+        {
+            if (int.TryParse(box.Text?.Trim(), out var line))
+                editor.GoToLine(line);
+            dialog.Close();
+        }
+        goBtn.Click += (_, _) => Submit();
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Submit(); else if (e.Key == Key.Escape) dialog.Close(); };
+        dialog.Content = new StackPanel { Spacing = 8, Margin = new Thickness(14), Children = { box, goBtn } };
+        dialog.Opened += (_, _) => box.Focus();
+        await dialog.ShowDialog(this);
+    }
+
     private Task ApplyEditorThemeAsync(ThemeName themeName)
     {
         _currentTheme = themeName;
@@ -813,7 +1098,112 @@ public partial class MainWindow : Window, IWorkspaceHostContext
                 editor.RefreshExtensions(_extensions.Snapshot);
             UpdateActiveEditorStatus(_dockFactory.ActiveEditor);
             UpdateExtensionStatus();
+            NotifyExtensionIssues();
         });
+    }
+
+    private void UpdateNotificationBell()
+    {
+        var unread = _notifications.UnreadCount;
+        NotificationBellButton.Content = unread > 0 ? $"🔔 {unread}" : $"🔔 {_notifications.History.Count}";
+        NotificationBellButton.Foreground = new SolidColorBrush(Color.Parse(unread > 0 ? "#D5A65A" : "#AEB3BD"));
+    }
+
+    private void UpdateSolutionStatus(ActiveSolutionInfo? sol)
+    {
+        if (sol is null)
+        {
+            SolutionStatus.Text = string.Empty;
+            return;
+        }
+        var name = sol.SolutionPath is not null ? Path.GetFileName(sol.SolutionPath) : $"{sol.Projects.Count} proj";
+        var startup = sol.StartupProject is not null ? $" ({sol.StartupProject.Name})" : string.Empty;
+        SolutionStatus.Text = $"◈ {name}{startup}";
+        PromptPreviewForSolution(sol);
+    }
+
+    private Task PreviewActiveStackAsync()
+    {
+        var path = _dockFactory.ActiveEditor?.FilePath;
+        var ext = path is null ? string.Empty : Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".axaml")
+        {
+            _dockFactory.ActivateTool("AvaloniaPreview");
+            return Task.CompletedTask;
+        }
+        if (ext == ".xaml")
+        {
+            _dockFactory.ActivateTool("WpfPreview");
+            return Task.CompletedTask;
+        }
+        if (ext is ".html" or ".htm" or ".md" or ".razor" or ".cshtml")
+        {
+            _dockFactory.ActivateTool("WebPreview");
+            return Task.CompletedTask;
+        }
+        if (_solutionService.Current?.StartupProject?.Sdk.Contains(".Web", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            _dockFactory.ActivateTool("WebPreview");
+            return Task.CompletedTask;
+        }
+        _dockFactory.ActivateTool("HotReload");
+        return Task.CompletedTask;
+    }
+
+    private void PromptPreviewForFile(string fullPath)
+    {
+        var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        if (ext == ".axaml" && _promptedPreviewKinds.Add("axaml"))
+        {
+            _notifications.Notify(NotificationSeverity.Info, "Avalonia UI Preview Available",
+                $"Open AXAML Live Preview to render {Path.GetFileName(fullPath)} inline.",
+                "Preview", "Open AXAML Preview", () => _dockFactory.ActivateTool("AvaloniaPreview"));
+        }
+        else if (ext == ".xaml" && _promptedPreviewKinds.Add("xaml"))
+        {
+            _notifications.Notify(NotificationSeverity.Info, "WPF XAML Preview Available",
+                $"Render {Path.GetFileName(fullPath)} using the Windows WPF out-of-process designer.",
+                "Preview", "Open WPF Preview", () => _dockFactory.ActivateTool("WpfPreview"));
+        }
+        else if (ext is ".html" or ".htm" or ".razor" or ".cshtml" or ".md" && _promptedPreviewKinds.Add("web"))
+        {
+            _notifications.Notify(NotificationSeverity.Info, "Web / Markdown Preview Available",
+                $"Preview {Path.GetFileName(fullPath)} or a running Blazor/ASP.NET localhost URL.",
+                "Preview", "Open Web Preview", () => _dockFactory.ActivateTool("WebPreview"));
+        }
+    }
+
+    private void PromptPreviewForSolution(ActiveSolutionInfo sol)
+    {
+        if (sol.Projects.Any(p => p.Sdk.Contains(".Web", StringComparison.OrdinalIgnoreCase)) && _promptedPreviewKinds.Add("sln-web"))
+        {
+            _notifications.Notify(NotificationSeverity.Info, "Web / Blazor Project Detected",
+                "Run with Ctrl+F5 and preview your app inside Web & Blazor Live Preview.",
+                "Preview", "Open Web Preview", () => _dockFactory.ActivateTool("WebPreview"));
+        }
+        else if (sol.Projects.Any(p => p.Sdk.Contains("Maui", StringComparison.OrdinalIgnoreCase)) && _promptedPreviewKinds.Add("sln-maui"))
+        {
+            _notifications.Notify(NotificationSeverity.Info, ".NET MAUI Project Detected",
+                "Use .NET Run & Watch (Hot Reload) to deploy and live-reload to your emulator/device.",
+                "Preview", "Open Hot Reload", () => _dockFactory.ActivateTool("HotReload"));
+        }
+    }
+
+    private void NotifyExtensionIssues()
+    {
+        foreach (var ext in _extensions.Snapshot.Extensions)
+        {
+            if (ext.State == ExtensionState.Failed)
+            {
+                _notifications.Notify(NotificationSeverity.Error, $"Extension Failed: {ext.Name}", ext.Message,
+                    "ExtensionManager", "Extensions", () => new ExtensionManagerWindow(_extensions).Show(this));
+            }
+            else if (ext.State == ExtensionState.Conflict)
+            {
+                _notifications.Notify(NotificationSeverity.Warning, $"Extension Conflict: {ext.Name}", ext.Message,
+                    "ConflictEngine", "Extensions", () => new ExtensionManagerWindow(_extensions).Show(this));
+            }
+        }
     }
 
     private void UpdateExtensionStatus()

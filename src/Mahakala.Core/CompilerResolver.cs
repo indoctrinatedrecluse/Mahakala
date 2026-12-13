@@ -70,10 +70,14 @@ public sealed class CompilerResolver(IProcessRunner processRunner) : ICompilerRe
             "rustc" => FindStandardToolCandidates("rustc", [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cargo", "bin", "rustc.exe")]),
             "cargo" => FindStandardToolCandidates("cargo", [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cargo", "bin", "cargo.exe")]),
             "go" => FindStandardToolCandidates("go", [@"C:\Program Files\Go\bin\go.exe"]),
-            "python" => FindStandardToolCandidates("python", [@"C:\Python312\python.exe", @"C:\Python311\python.exe"]),
+            "python" => FindStandardToolCandidates("python", [@"C:\Python313\python.exe", @"C:\Python312\python.exe", @"C:\Python311\python.exe"])
+                .Concat(FindStandardToolCandidates("python3", []))
+                .Concat(FindStandardToolCandidates("py", [])),
             "zig" => FindStandardToolCandidates("zig", []),
             "gcc" => FindStandardToolCandidates("gcc", [@"C:\cygwin64\bin\gcc.exe"]),
+            "g++" => FindStandardToolCandidates("g++", [@"C:\cygwin64\bin\g++.exe"]),
             "clang" => FindStandardToolCandidates("clang", [@"C:\Program Files\LLVM\bin\clang.exe"]),
+            "clang++" => FindStandardToolCandidates("clang++", [@"C:\Program Files\LLVM\bin\clang++.exe"]),
             "tsc" => FindStandardToolCandidates("tsc", []),
             "javac" => FindStandardToolCandidates("javac", []),
             "dart" => FindStandardToolCandidates("dart", []),

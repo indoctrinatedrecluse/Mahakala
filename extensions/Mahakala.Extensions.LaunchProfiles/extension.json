@@ -1,0 +1,9 @@
+{
+  "id": "mahakala.extensions.launchprofiles",
+  "name": "Launch Profiles & User Secrets Studio",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.LaunchProfiles.dll",
+  "entryPoint": "Mahakala.Extensions.LaunchProfiles.LaunchProfilesExtension",
+  "capabilities": ["panel:LaunchProfiles"]
+}

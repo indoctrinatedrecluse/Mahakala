@@ -128,6 +128,26 @@ public sealed class DocumentEditorView : UserControl
                 e.Handled = true;
                 FindNext(backward: shift);
             }
+            else if (ctrl && (e.Key == Key.OemQuestion || e.Key == Key.Divide))
+            {
+                e.Handled = true;
+                ToggleLineComment();
+            }
+            else if (ctrl && e.Key == Key.D)
+            {
+                e.Handled = true;
+                DuplicateCurrentLine();
+            }
+            else if (alt && e.Key == Key.Up)
+            {
+                e.Handled = true;
+                MoveCurrentLine(up: true);
+            }
+            else if (alt && e.Key == Key.Down)
+            {
+                e.Handled = true;
+                MoveCurrentLine(up: false);
+            }
         };
 
         Editor.PointerHover += async (_, e) => await ShowHoverAtPointAsync(e);
@@ -500,6 +520,9 @@ public sealed class DocumentEditorView : UserControl
     private void ApplyLanguageForPath(string? path)
     {
         var extension = path is null ? ".sol" : Path.GetExtension(path);
+        var fileName = path is null ? string.Empty : Path.GetFileName(path);
+        if (fileName.Equals("Dockerfile", StringComparison.OrdinalIgnoreCase))
+            extension = ".dockerfile";
         if (string.IsNullOrEmpty(extension))
             extension = ".txt";
 
@@ -509,6 +532,10 @@ public sealed class DocumentEditorView : UserControl
         LanguageId = extLang?.Id ?? extension.TrimStart('.').ToLowerInvariant();
 
         var tmLang = _registryOptions.GetLanguageByExtension(extension);
+        if (tmLang is null && extension is ".axaml" or ".slnx" or ".props" or ".targets")
+            tmLang = _registryOptions.GetLanguageByExtension(".xml");
+        if (tmLang is null && extension is ".razor" or ".cshtml")
+            tmLang = _registryOptions.GetLanguageByExtension(".html");
         if (tmLang is not null)
         {
             _textMateInstallation.SetGrammar(_registryOptions.GetScopeByLanguageId(tmLang.Id));
@@ -552,5 +579,70 @@ public sealed class DocumentEditorView : UserControl
         {
             textArea.Document.Replace(completionSegment, insertText);
         }
+    }
+
+    public void ToggleLineComment()
+    {
+        var prefix = LanguageId switch
+        {
+            "python" or "ruby" or "shellscript" or "powershell" or "yaml" or "toml" or "dockerfile" => "# ",
+            "sql" => "-- ",
+            "html" or "xml" or "markdown" => "<!-- ",
+            _ => "// "
+        };
+        var line = Editor.Document.GetLineByOffset(Editor.CaretOffset);
+        var text = Editor.Document.GetText(line.Offset, line.Length);
+        var trimmed = text.TrimStart();
+        if (trimmed.StartsWith(prefix.TrimEnd(), StringComparison.Ordinal))
+        {
+            var idx = text.IndexOf(prefix.TrimEnd(), StringComparison.Ordinal);
+            var removeLen = text.Length > idx + prefix.TrimEnd().Length && text[idx + prefix.TrimEnd().Length] == ' '
+                ? prefix.Length
+                : prefix.TrimEnd().Length;
+            Editor.Document.Remove(line.Offset + idx, removeLen);
+        }
+        else
+        {
+            Editor.Document.Insert(line.Offset, prefix);
+        }
+    }
+
+    public void DuplicateCurrentLine()
+    {
+        var line = Editor.Document.GetLineByOffset(Editor.CaretOffset);
+        var text = Editor.Document.GetText(line.Offset, line.Length);
+        Editor.Document.Insert(line.EndOffset, Environment.NewLine + text);
+    }
+
+    public void MoveCurrentLine(bool up)
+    {
+        var line = Editor.Document.GetLineByOffset(Editor.CaretOffset);
+        var targetLineNum = up ? line.LineNumber - 1 : line.LineNumber + 1;
+        if (targetLineNum < 1 || targetLineNum > Editor.Document.LineCount)
+            return;
+
+        var other = Editor.Document.GetLineByNumber(targetLineNum);
+        var curText = Editor.Document.GetText(line.Offset, line.Length);
+        var otherText = Editor.Document.GetText(other.Offset, other.Length);
+
+        Editor.Document.BeginUpdate();
+        try
+        {
+            Editor.Document.Replace(line.Offset, line.Length, otherText);
+            Editor.Document.Replace(other.Offset, other.Length, curText);
+            Editor.CaretOffset = other.Offset;
+        }
+        finally
+        {
+            Editor.Document.EndUpdate();
+        }
+    }
+
+    public void GoToLine(int lineNumber)
+    {
+        var clamped = Math.Clamp(lineNumber, 1, Math.Max(1, Editor.Document.LineCount));
+        var line = Editor.Document.GetLineByNumber(clamped);
+        Editor.CaretOffset = line.Offset;
+        Editor.ScrollToLine(clamped);
     }
 }

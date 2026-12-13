@@ -1,0 +1,9 @@
+{
+  "id": "mahakala.extensions.coveragebench",
+  "name": "Code Coverage & Benchmark Runner",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.CoverageBench.dll",
+  "entryPoint": "Mahakala.Extensions.CoverageBench.CoverageBenchExtension",
+  "capabilities": ["panel:CoverageBench"]
+}

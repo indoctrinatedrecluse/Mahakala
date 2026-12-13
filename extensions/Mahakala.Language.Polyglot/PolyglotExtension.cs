@@ -43,6 +43,9 @@ public sealed class PolyglotExtension : IMahakalaExtension
         context.RegisterLanguage(new LanguageContribution("xml", "XML / AXAML / MSBuild", [".xml", ".axaml", ".csproj", ".props", ".targets", ".slnx"]));
         context.RegisterLanguage(new LanguageContribution("html", "HTML", [".html", ".htm"]));
         context.RegisterLanguage(new LanguageContribution("css", "CSS", [".css", ".scss"]));
+        context.RegisterLanguage(new LanguageContribution("toml", "TOML", [".toml"]));
+        context.RegisterLanguage(new LanguageContribution("dockerfile", "Dockerfile", [".dockerfile"]));
+        context.RegisterLanguage(new LanguageContribution("proto", "Protocol Buffers", [".proto"]));
 
         // Snippets
         context.RegisterSnippet(new SnippetContribution("rust", "fn", "fn main() {\n    println!(\"Hello\");\n}", "Rust main function"));
