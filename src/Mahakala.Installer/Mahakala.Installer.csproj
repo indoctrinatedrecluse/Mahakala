@@ -12,13 +12,14 @@
   <ItemGroup>
     <AvaloniaResource Include="..\Mahakala.App\Assets\mahakala.ico" Link="Assets\mahakala.ico" />
     <AvaloniaResource Include="..\Mahakala.App\Assets\mahakala.png" Link="Assets\mahakala.png" />
+    <AvaloniaResource Include="..\Mahakala.App\Assets\Backgrounds\mahakala-bg.png" Link="Assets\mahakala-bg.png" />
     <EmbeddedResource Include="mahakala-payload.zip" Condition="Exists('mahakala-payload.zip')" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
   </ItemGroup>
 </Project>

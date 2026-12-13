@@ -23,9 +23,10 @@ public sealed class InstallerWindow : Window
     private static readonly string[] RomanNumerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
     private readonly TextBox _installDirBox;
-    private readonly CheckBox _desktopShortcutCheck = new() { Content = "Create Desktop Shortcut", IsChecked = true, FontSize = 12 };
-    private readonly CheckBox _startMenuCheck = new() { Content = "Pin to Start Menu", IsChecked = true, FontSize = 12 };
-    private readonly CheckBox _launchAfterCheck = new() { Content = "Launch Mahakala after install", IsChecked = true, FontSize = 12 };
+    private readonly CheckBox _desktopShortcutCheck = new() { Content = "Create Desktop Shortcut", IsChecked = true, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#ECE9E2")) };
+    private readonly CheckBox _startMenuCheck = new() { Content = "Pin to Start Menu", IsChecked = true, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#ECE9E2")) };
+    private readonly CheckBox _taskbarPinCheck = new() { Content = "Pin to Taskbar", IsChecked = true, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#ECE9E2")) };
+    private readonly CheckBox _launchAfterCheck = new() { Content = "Launch Mahakala after install", IsChecked = true, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#ECE9E2")) };
     private readonly ProgressBar _progressBar = new() { Minimum = 0, Maximum = 100, Height = 10 };
     private readonly TextBlock _romanText = new() { Text = "I", FontSize = 22, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#D5A65A")), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _statusText = new() { Text = $"Ready to install Mahakala v{AppVersion}.", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#AEB3BD")) };
@@ -36,11 +37,11 @@ public sealed class InstallerWindow : Window
     public InstallerWindow(bool isUpdateMode)
     {
         Title = $"Mahakala Setup v{AppVersion}";
-        Width = 600;
-        Height = 460;
+        Width = 640;
+        Height = 540;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = new SolidColorBrush(Color.Parse("#111318"));
+        Background = new SolidColorBrush(Color.Parse("#0E1016"));
 
         try
         {
@@ -122,22 +123,32 @@ public sealed class InstallerWindow : Window
 
         var card = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#191C23")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#303644")),
+            Background = new SolidColorBrush(Color.Parse("#CC191C23")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#55D5A65A")),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(18),
+            Padding = new Thickness(20),
             Child = new StackPanel
             {
-                Spacing = 12,
+                Spacing = 10,
                 Children =
                 {
                     header,
-                    new TextBlock { Text = "Install Location", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#8D929E")) },
+                    new TextBlock { Text = "Install Location", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#D5A65A")) },
                     dirRow,
-                    _desktopShortcutCheck,
-                    _startMenuCheck,
-                    _launchAfterCheck,
+                    new WrapPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        ItemSpacing = 18,
+                        LineSpacing = 8,
+                        Children =
+                        {
+                            _desktopShortcutCheck,
+                            _startMenuCheck,
+                            _taskbarPinCheck,
+                            _launchAfterCheck
+                        }
+                    },
                     _romanText,
                     _progressBar,
                     _statusText,
@@ -146,7 +157,26 @@ public sealed class InstallerWindow : Window
             }
         };
 
-        Content = new Grid { Margin = new Thickness(16), Children = { card } };
+        var rootGrid = new Grid();
+        try
+        {
+            using var bgStream = AssetLoader.Open(new Uri("avares://Mahakala.Setup/Assets/mahakala-bg.png"));
+            rootGrid.Children.Add(new Image
+            {
+                Source = new Bitmap(bgStream),
+                Stretch = Stretch.UniformToFill,
+                IsHitTestVisible = false
+            });
+        }
+        catch { }
+
+        rootGrid.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#9E0E1016")),
+            IsHitTestVisible = false
+        });
+        rootGrid.Children.Add(new Grid { Margin = new Thickness(18), Children = { card } });
+        Content = rootGrid;
 
         if (isUpdateMode)
             Opened += async (_, _) => await RunInstallAsync();
@@ -224,6 +254,11 @@ public sealed class InstallerWindow : Window
                 CreateShortcut(Path.Combine(startDir, "Mahakala.lnk"), appExe, targetDir, icoPath);
             }
 
+            if (_taskbarPinCheck.IsChecked == true && OperatingSystem.IsWindows())
+            {
+                PinToTaskbar(appExe, targetDir, icoPath);
+            }
+
             RegisterUninstallEntry(targetDir, appExe, icoPath);
             _progressBar.Value = 100;
             _romanText.Text = "XII";
@@ -287,6 +322,42 @@ public sealed class InstallerWindow : Window
             if (File.Exists(iconPath))
                 shortcut.IconLocation = iconPath;
             shortcut.Save();
+        }
+        catch { }
+    }
+
+    private static void PinToTaskbar(string targetExe, string workingDir, string iconPath)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var taskbarDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar");
+            Directory.CreateDirectory(taskbarDir);
+            var lnkPath = Path.Combine(taskbarDir, "Mahakala.lnk");
+            CreateShortcut(lnkPath, targetExe, workingDir, iconPath);
+
+            // Also invoke Shell taskbarpin verb when supported on the host OS
+            var shellAppType = Type.GetTypeFromProgID("Shell.Application");
+            if (shellAppType is not null)
+            {
+                dynamic shellApp = Activator.CreateInstance(shellAppType)!;
+                dynamic folder = shellApp.NameSpace(taskbarDir);
+                dynamic item = folder?.ParseName("Mahakala.lnk");
+                if (item is not null)
+                {
+                    foreach (dynamic verb in item.Verbs())
+                    {
+                        string name = ((string?)verb.Name ?? string.Empty).Replace("&", string.Empty);
+                        if (name.Contains("Pin to taskbar", StringComparison.OrdinalIgnoreCase))
+                        {
+                            verb.DoIt();
+                            break;
+                        }
+                    }
+                }
+            }
         }
         catch { }
     }
