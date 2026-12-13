@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Mahakala.App</RootNamespace>
+    <AssemblyName>Mahakala.App</AssemblyName>
+    <Version>0.1.1</Version>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\mahakala.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\Backgrounds\**" />
+    <Content Include="Assets\Backgrounds\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\LICENSE">
+      <Link>LICENSE</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
+    <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Dock.Model.Avalonia" Version="12.2.0" />
+    <PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+    <ProjectReference Include="..\Mahakala.Contracts\Mahakala.Contracts.csproj" />
+    <ProjectReference Include="..\Mahakala.Core\Mahakala.Core.csproj" />
+    <ProjectReference Include="..\Mahakala.ExtensionHost\Mahakala.ExtensionHost.csproj" />
+    <ProjectReference Include="..\Mahakala.AI.Shared\Mahakala.AI.Shared.csproj" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Language.Solidity\Mahakala.Language.Solidity.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Language.DotNet\Mahakala.Language.DotNet.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Language.Polyglot\Mahakala.Language.Polyglot.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.PackageManager\Mahakala.Extensions.PackageManager.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.WorkspaceSearch\Mahakala.Extensions.WorkspaceSearch.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.ToolchainHealth\Mahakala.Extensions.ToolchainHealth.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.ByokChat\Mahakala.Extensions.ByokChat.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.Antigravity\Mahakala.Extensions.Antigravity.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.Debugger\Mahakala.Extensions.Debugger.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.TestExplorer\Mahakala.Extensions.TestExplorer.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.Decompiler\Mahakala.Extensions.Decompiler.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.HotReload\Mahakala.Extensions.HotReload.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.DataStudio\Mahakala.Extensions.DataStudio.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.Profiler\Mahakala.Extensions.Profiler.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.ProjectEditor\Mahakala.Extensions.ProjectEditor.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.Navigation\Mahakala.Extensions.Navigation.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.MergeTool\Mahakala.Extensions.MergeTool.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.ApiClient\Mahakala.Extensions.ApiClient.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.SnippetStudio\Mahakala.Extensions.SnippetStudio.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.AvaloniaPreview\Mahakala.Extensions.AvaloniaPreview.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.ThemeStudio\Mahakala.Extensions.ThemeStudio.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+    <PackageReference Include="AvaloniaEdit.TextMate" Version="12.0.0" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>

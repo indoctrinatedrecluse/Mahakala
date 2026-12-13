@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.packagemanager",
+  "name": "Package Finder & Installer",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.PackageManager.dll",
+  "entryPoint": "Mahakala.Extensions.PackageManager.PackageManagerExtension",
+  "capabilities": ["panel", "packages", "nuget", "npm", "pypi", "crates"],
+  "dependencies": []
+}

@@ -1,0 +1,36 @@
+<Solution>
+  <Folder Name="/extensions/">
+    <Project Path="extensions/Mahakala.Extensions.Antigravity/Mahakala.Extensions.Antigravity.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.ApiClient/Mahakala.Extensions.ApiClient.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.AvaloniaPreview/Mahakala.Extensions.AvaloniaPreview.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.ByokChat/Mahakala.Extensions.ByokChat.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.DataStudio/Mahakala.Extensions.DataStudio.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.Debugger/Mahakala.Extensions.Debugger.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.Decompiler/Mahakala.Extensions.Decompiler.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.HotReload/Mahakala.Extensions.HotReload.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.MergeTool/Mahakala.Extensions.MergeTool.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.Navigation/Mahakala.Extensions.Navigation.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.PackageManager/Mahakala.Extensions.PackageManager.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.Profiler/Mahakala.Extensions.Profiler.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.ProjectEditor/Mahakala.Extensions.ProjectEditor.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.SnippetStudio/Mahakala.Extensions.SnippetStudio.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.TestExplorer/Mahakala.Extensions.TestExplorer.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.ThemeStudio/Mahakala.Extensions.ThemeStudio.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.ToolchainHealth/Mahakala.Extensions.ToolchainHealth.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.WorkspaceSearch/Mahakala.Extensions.WorkspaceSearch.csproj" />
+    <Project Path="extensions/Mahakala.Language.DotNet/Mahakala.Language.DotNet.csproj" />
+    <Project Path="extensions/Mahakala.Language.Polyglot/Mahakala.Language.Polyglot.csproj" />
+    <Project Path="extensions/Mahakala.Language.Solidity/Mahakala.Language.Solidity.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Mahakala.AI.Shared/Mahakala.AI.Shared.csproj" />
+    <Project Path="src/Mahakala.App/Mahakala.App.csproj" />
+    <Project Path="src/Mahakala.Contracts/Mahakala.Contracts.csproj" />
+    <Project Path="src/Mahakala.Core/Mahakala.Core.csproj" />
+    <Project Path="src/Mahakala.ExtensionHost/Mahakala.ExtensionHost.csproj" />
+    <Project Path="src/Mahakala.Installer/Mahakala.Installer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Mahakala.Tests/Mahakala.Tests.csproj" />
+  </Folder>
+</Solution>

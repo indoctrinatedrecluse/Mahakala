@@ -1,0 +1,23 @@
+{
+  "name": "mahakala-language-solidity",
+  "displayName": "Mahakala Solidity Language Support",
+  "version": "0.1.0",
+  "description": "First-party TextMate language contribution for Solidity source files.",
+  "contributes": {
+    "languages": [
+      {
+        "id": "solidity",
+        "aliases": ["Solidity", "solidity"],
+        "extensions": [".sol"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "solidity",
+        "scopeName": "source.solidity",
+        "path": "./syntaxes/solidity.tmLanguage.json"
+      }
+    ]
+  }
+}

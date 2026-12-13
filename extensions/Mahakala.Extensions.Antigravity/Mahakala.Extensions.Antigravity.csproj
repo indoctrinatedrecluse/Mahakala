@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Mahakala.Extensions.Antigravity</AssemblyName>
+    <RootNamespace>Mahakala.Extensions.Antigravity</RootNamespace>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mahakala.Contracts\Mahakala.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Mahakala.Core\Mahakala.Core.csproj" />
+    <ProjectReference Include="..\..\src\Mahakala.AI.Shared\Mahakala.AI.Shared.csproj" />
+    <PackageReference Include="Avalonia" Version="12.2.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="StageAntigravityExtension" AfterTargets="Build">
+    <PropertyGroup>
+      <ExtensionOutput>$(MSBuildProjectDirectory)\..\..\src\Mahakala.App\bin\$(Configuration)\net11.0\extensions\Mahakala.Extensions.Antigravity</ExtensionOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <AgyOutputs Include="$(TargetDir)*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(ExtensionOutput)" />
+    <Copy SourceFiles="@(AgyOutputs)" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\extension.json" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

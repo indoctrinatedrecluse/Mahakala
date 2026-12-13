@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Mahakala.Extensions.ThemeStudio</AssemblyName>
+    <RootNamespace>Mahakala.Extensions.ThemeStudio</RootNamespace>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mahakala.Contracts\Mahakala.Contracts.csproj" />
+    <PackageReference Include="Avalonia" Version="12.2.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="StageThemeStudioExtension" AfterTargets="Build">
+    <PropertyGroup>
+      <ExtensionOutput>$(MSBuildProjectDirectory)\..\..\src\Mahakala.App\bin\$(Configuration)\net11.0\extensions\Mahakala.Extensions.ThemeStudio</ExtensionOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <ThemeStudioOutputs Include="$(TargetDir)*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(ExtensionOutput)" />
+    <Copy SourceFiles="@(ThemeStudioOutputs)" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\extension.json" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

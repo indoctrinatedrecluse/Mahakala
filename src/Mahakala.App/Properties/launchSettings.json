@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "Mahakala.App": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)"
+    }
+  }
+}

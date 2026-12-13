@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.avaloniapreview",
+  "name": "Avalonia XAML Live Previewer",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.AvaloniaPreview.dll",
+  "entryPoint": "Mahakala.Extensions.AvaloniaPreview.AvaloniaPreviewExtension",
+  "capabilities": ["panel", "axaml", "preview"],
+  "dependencies": []
+}

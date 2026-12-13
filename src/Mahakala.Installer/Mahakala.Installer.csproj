@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Mahakala.Installer</RootNamespace>
+    <AssemblyName>Mahakala.Setup</AssemblyName>
+    <Version>0.1.1</Version>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>..\Mahakala.App\Assets\mahakala.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\Mahakala.App\Assets\mahakala.ico" Link="Assets\mahakala.ico" />
+    <AvaloniaResource Include="..\Mahakala.App\Assets\mahakala.png" Link="Assets\mahakala.png" />
+    <EmbeddedResource Include="mahakala-payload.zip" Condition="Exists('mahakala-payload.zip')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+  </ItemGroup>
+</Project>

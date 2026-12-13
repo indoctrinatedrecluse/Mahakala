@@ -1,0 +1,167 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:dock="clr-namespace:Dock.Avalonia.Controls;assembly=Dock.Avalonia"
+        xmlns:views="clr-namespace:Mahakala.App.Views"
+        mc:Ignorable="d" d:DesignWidth="1360" d:DesignHeight="860"
+        x:Class="Mahakala.App.MainWindow"
+        Title="Mahakala"
+        Icon="avares://Mahakala.App/Assets/mahakala.ico"
+        MinWidth="960" MinHeight="640"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
+    <Grid>
+        <Image x:Name="BackgroundStillImage" Stretch="UniformToFill" IsVisible="False" IsHitTestVisible="False" />
+        <Border x:Name="BackgroundScrim" Background="#940E1016" IsHitTestVisible="False" />
+
+        <Grid RowDefinitions="34,*,26">
+            <!-- Top Menu Bar -->
+            <Border Grid.Row="0" Background="#B8191C23" BorderBrush="#30343D" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="10,0">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Image Source="avares://Mahakala.App/Assets/mahakala.png" Width="22" Height="22" VerticalAlignment="Center" />
+                    <TextBlock Text="MAHAKALA" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Foreground="#ECE9E2" />
+                </StackPanel>
+
+                <Menu Grid.Column="1" VerticalAlignment="Center" Background="Transparent">
+                    <MenuItem Header="_File">
+                        <MenuItem Header="_New Solidity File" Click="CommandMenu_OnClick" Tag="file.new" InputGesture="Ctrl+N" />
+                        <MenuItem Header="_Open File..." Click="CommandMenu_OnClick" Tag="file.open" InputGesture="Ctrl+O" />
+                        <MenuItem Header="Open _Folder..." Click="CommandMenu_OnClick" Tag="file.openFolder" InputGesture="Ctrl+Shift+O" />
+                        <Separator />
+                        <MenuItem Header="_Save" Click="CommandMenu_OnClick" Tag="file.save" InputGesture="Ctrl+S" />
+                        <MenuItem Header="Save _As..." Click="CommandMenu_OnClick" Tag="file.saveAs" InputGesture="Ctrl+Shift+S" />
+                        <MenuItem Header="_Close Tab" Click="CommandMenu_OnClick" Tag="file.closeTab" InputGesture="Ctrl+W" />
+                        <Separator />
+                        <MenuItem Header="E_xit" Click="CommandMenu_OnClick" Tag="file.exit" />
+                    </MenuItem>
+                    <MenuItem Header="_Edit">
+                        <MenuItem Header="_Undo" Click="CommandMenu_OnClick" Tag="edit.undo" InputGesture="Ctrl+Z" />
+                        <MenuItem Header="_Redo" Click="CommandMenu_OnClick" Tag="edit.redo" InputGesture="Ctrl+Y" />
+                        <Separator />
+                        <MenuItem Header="Cu_t" Click="CommandMenu_OnClick" Tag="edit.cut" InputGesture="Ctrl+X" />
+                        <MenuItem Header="_Copy" Click="CommandMenu_OnClick" Tag="edit.copy" InputGesture="Ctrl+C" />
+                        <MenuItem Header="_Paste" Click="CommandMenu_OnClick" Tag="edit.paste" InputGesture="Ctrl+V" />
+                        <Separator />
+                        <MenuItem Header="Select _All" Click="CommandMenu_OnClick" Tag="edit.selectAll" InputGesture="Ctrl+A" />
+                        <Separator />
+                        <MenuItem Header="_Find in Editor..." Click="CommandMenu_OnClick" Tag="edit.find" InputGesture="Ctrl+F" />
+                        <MenuItem Header="_Replace in Editor..." Click="CommandMenu_OnClick" Tag="edit.replace" InputGesture="Ctrl+H" />
+                        <MenuItem Header="Find in _Files..." Click="CommandMenu_OnClick" Tag="edit.findInFiles" InputGesture="Ctrl+Shift+F" />
+                        <Separator />
+                        <MenuItem Header="Trigger _Completion" Click="CommandMenu_OnClick" Tag="edit.complete" InputGesture="Ctrl+Space" />
+                        <MenuItem Header="_Go to Definition" Click="CommandMenu_OnClick" Tag="edit.definition" InputGesture="F12" />
+                        <MenuItem Header="Find All _References" Click="CommandMenu_OnClick" Tag="edit.references" InputGesture="Shift+F12" />
+                        <MenuItem Header="Re_name Symbol..." Click="CommandMenu_OnClick" Tag="edit.rename" InputGesture="F2" />
+                        <MenuItem Header="_Format Document" Click="CommandMenu_OnClick" Tag="edit.format" InputGesture="Shift+Alt+F" />
+                        <MenuItem Header="Find in _Files..." Click="CommandMenu_OnClick" Tag="edit.findInFiles" InputGesture="Ctrl+Shift+F" />
+                    </MenuItem>
+                    <MenuItem Header="_View">
+                        <MenuItem Header="_Command Palette..." Click="CommandMenu_OnClick" Tag="view.commandPalette" InputGesture="Ctrl+Shift+P" />
+                        <Separator />
+                        <MenuItem Header="_Explorer" Click="CommandMenu_OnClick" Tag="view.explorer" />
+                        <MenuItem Header="_Document Outline" Click="CommandMenu_OnClick" Tag="view.outline" />
+                        <MenuItem Header="_Source Control (Git &amp; GitHub)" Click="CommandMenu_OnClick" Tag="view.gitStudio" />
+                        <MenuItem Header="_Git Graph" Click="CommandMenu_OnClick" Tag="view.gitGraph" />
+                        <MenuItem Header="_Merge Conflicts" Click="CommandMenu_OnClick" Tag="view.mergeTool" />
+                        <MenuItem Header="_Problems" Click="CommandMenu_OnClick" Tag="view.problems" />
+                        <MenuItem Header="Build _Output" Click="CommandMenu_OnClick" Tag="view.buildOutput" />
+                        <MenuItem Header="_Terminal" Click="CommandMenu_OnClick" Tag="view.terminal" />
+                        <MenuItem Header="_Logs" Click="CommandMenu_OnClick" Tag="view.logs" />
+                        <Separator />
+                        <MenuItem Header="Editor _Theme">
+                            <MenuItem Header="Dark Plus" Click="CommandMenu_OnClick" Tag="theme.darkplus" />
+                            <MenuItem Header="Monokai" Click="CommandMenu_OnClick" Tag="theme.monokai" />
+                            <MenuItem Header="Solarized Dark" Click="CommandMenu_OnClick" Tag="theme.solarizeddark" />
+                            <MenuItem Header="Dark (Classic)" Click="CommandMenu_OnClick" Tag="theme.dark" />
+                            <MenuItem Header="Light Plus" Click="CommandMenu_OnClick" Tag="theme.lightplus" />
+                        </MenuItem>
+                        <MenuItem Header="_Background">
+                            <MenuItem Header="Cinematic _Video (Looping)" Click="CommandMenu_OnClick" Tag="bg.video" />
+                            <MenuItem Header="Cinematic _Still Image" Click="CommandMenu_OnClick" Tag="bg.image" />
+                            <MenuItem Header="S_olid Obsidian" Click="CommandMenu_OnClick" Tag="bg.solid" />
+                            <Separator />
+                            <MenuItem Header="Dimming: Subtle (70%)" Click="CommandMenu_OnClick" Tag="bg.dim.70" />
+                            <MenuItem Header="Dimming: Balanced (58%)" Click="CommandMenu_OnClick" Tag="bg.dim.58" />
+                            <MenuItem Header="Dimming: Vivid (42%)" Click="CommandMenu_OnClick" Tag="bg.dim.42" />
+                        </MenuItem>
+                        <MenuItem Header="_Reset Dock Layout" Click="CommandMenu_OnClick" Tag="view.resetLayout" />
+                    </MenuItem>
+                    <MenuItem Header="_Build">
+                        <MenuItem Header="_Build Active File" Click="CommandMenu_OnClick" Tag="build.run" InputGesture="Ctrl+Shift+B" />
+                        <MenuItem Header="_Cancel Build" Click="CommandMenu_OnClick" Tag="build.cancel" />
+                        <Separator />
+                        <MenuItem Header="Run / _Hot Reload (.NET Watch)" Click="CommandMenu_OnClick" Tag="tools.hotReload" />
+                        <MenuItem Header="_Debug (DAP / netcoredbg)" Click="CommandMenu_OnClick" Tag="tools.debugger" />
+                        <MenuItem Header="_Toggle Breakpoint" Click="CommandMenu_OnClick" Tag="debug.toggleBreakpoint" InputGesture="F9" />
+                        <MenuItem Header="_Test Explorer" Click="CommandMenu_OnClick" Tag="tools.testExplorer" />
+                    </MenuItem>
+                    <MenuItem Header="_Tools">
+                        <MenuItem Header="_Command Palette..." Click="CommandMenu_OnClick" Tag="view.commandPalette" InputGesture="F1" />
+                        <MenuItem Header="_Extensions Manager..." Click="CommandMenu_OnClick" Tag="tools.extensions" />
+                        <MenuItem Header="_Package Manager (NuGet / npm / PyPI / crates)" Click="CommandMenu_OnClick" Tag="tools.packages" />
+                        <MenuItem Header="Toolchain &amp; SDK _Health" Click="CommandMenu_OnClick" Tag="tools.toolchains" />
+                        <Separator />
+                        <MenuItem Header="IL &amp; C# _Decompiler" Click="CommandMenu_OnClick" Tag="tools.decompiler" />
+                        <MenuItem Header="_Data &amp; EF Core Studio" Click="CommandMenu_OnClick" Tag="tools.dataStudio" />
+                        <MenuItem Header="Live _Profiler" Click="CommandMenu_OnClick" Tag="tools.profiler" />
+                        <MenuItem Header="Project _Properties &amp; CPM" Click="CommandMenu_OnClick" Tag="tools.projectEditor" />
+                        <MenuItem Header="_HTTP &amp; REST Client" Click="CommandMenu_OnClick" Tag="tools.apiClient" />
+                        <MenuItem Header="_Snippet Studio" Click="CommandMenu_OnClick" Tag="tools.snippetStudio" />
+                        <MenuItem Header="A_XAML Live Preview" Click="CommandMenu_OnClick" Tag="tools.axamlPreview" />
+                        <MenuItem Header="Harmonic Duality _Theme Studio" Click="CommandMenu_OnClick" Tag="tools.themeStudio" />
+                        <Separator />
+                        <MenuItem Header="AI _Chat (BYOK)" Click="CommandMenu_OnClick" Tag="tools.byokChat" />
+                        <MenuItem Header="AI _API Keys &amp; Endpoints..." Click="CommandMenu_OnClick" Tag="tools.byokKeys" />
+                        <MenuItem Header="Anti_gravity (agy acp)" Click="CommandMenu_OnClick" Tag="tools.antigravity" />
+                        <Separator />
+                        <MenuItem Header="_Git &amp; GitHub Studio" Click="CommandMenu_OnClick" Tag="view.gitStudio" />
+                        <MenuItem Header="_Refresh Git Status" Click="CommandMenu_OnClick" Tag="git.refresh" />
+                    </MenuItem>
+                    <MenuItem Header="Te_rminal">
+                        <MenuItem Header="_New Terminal" Click="CommandMenu_OnClick" Tag="terminal.new" />
+                        <MenuItem Header="New _PowerShell Terminal" Click="CommandMenu_OnClick" Tag="terminal.powershell" />
+                        <MenuItem Header="New _Cygwin Bash Terminal" Click="CommandMenu_OnClick" Tag="terminal.cygwin" />
+                        <MenuItem Header="New _Git Bash Terminal" Click="CommandMenu_OnClick" Tag="terminal.gitbash" />
+                        <MenuItem Header="New _Command Prompt Terminal" Click="CommandMenu_OnClick" Tag="terminal.cmd" />
+                    </MenuItem>
+                    <MenuItem Header="_Help">
+                        <MenuItem Header="_License..." Click="CommandMenu_OnClick" Tag="help.license" />
+                        <MenuItem Header="Check for _Updates..." Click="CommandMenu_OnClick" Tag="help.updates" />
+                        <Separator />
+                        <MenuItem Header="View _Logs" Click="CommandMenu_OnClick" Tag="view.logs" />
+                        <MenuItem Header="_About Mahakala" Click="CommandMenu_OnClick" Tag="help.about" />
+                    </MenuItem>
+                </Menu>
+
+                <TextBlock x:Name="DocumentTitle" Grid.Column="2" Text="Untitled.sol" Foreground="#AEB3BD" FontSize="12"
+                           VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Padding="0" Background="Transparent" BorderThickness="0" Click="CommandMenu_OnClick" Tag="help.license">
+                        <views:LicenseBadgeControl x:Name="TopLicenseBadge" />
+                    </Button>
+                    <Button Content="Ctrl+Shift+P" FontSize="11" Padding="8,2"
+                            Background="#252932" Foreground="#D5A65A" VerticalAlignment="Center"
+                            Click="CommandMenu_OnClick" Tag="view.commandPalette" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Dockable Workspace -->
+        <dock:DockControl x:Name="DockHost" Grid.Row="1" />
+
+        <!-- Status Bar -->
+        <Border Grid.Row="2" Background="#B820242C" Padding="12,0">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                <views:LicenseBadgeControl x:Name="StatusLicenseBadge" Margin="0,0,10,0" />
+                <TextBlock x:Name="BranchStatus" Grid.Column="1" Text="" FontSize="11" Foreground="#D5A65A" VerticalAlignment="Center" Margin="0,0,14,0" />
+                <TextBlock x:Name="StatusText" Grid.Column="2" Text="Ready" FontSize="11" Foreground="#AEB3BD" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="LanguageStatus" Grid.Column="3" Text="Solidity" FontSize="11" Foreground="#E3C58F" VerticalAlignment="Center" Margin="14,0" />
+                <TextBlock x:Name="CaretStatus" Grid.Column="4" Text="Ln 1, Col 1   ·   UTF-8" FontSize="11" Foreground="#AEB3BD" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+        </Grid>
+    </Grid>
+</Window>

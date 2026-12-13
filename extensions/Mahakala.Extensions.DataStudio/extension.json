@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.datastudio",
+  "name": "Database & EF Core Studio",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.DataStudio.dll",
+  "entryPoint": "Mahakala.Extensions.DataStudio.DataStudioExtension",
+  "capabilities": ["panel", "sqlite", "efcore", "sql"],
+  "dependencies": []
+}

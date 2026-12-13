@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.hotreload",
+  "name": ".NET Run & Watch (Hot Reload)",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.HotReload.dll",
+  "entryPoint": "Mahakala.Extensions.HotReload.HotReloadExtension",
+  "capabilities": ["panel", "run", "watch", "hot-reload"],
+  "dependencies": []
+}

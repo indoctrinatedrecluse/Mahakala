@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.language.solidity",
+  "name": "Solidity Language Support",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Language.Solidity.dll",
+  "entryPoint": "Mahakala.Language.Solidity.SolidityExtension",
+  "capabilities": ["language", "textmate", "compiler", "build", "diagnostics"],
+  "dependencies": []
+}

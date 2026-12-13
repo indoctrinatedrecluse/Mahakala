@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Mahakala.Extensions.WorkspaceSearch</AssemblyName>
+    <RootNamespace>Mahakala.Extensions.WorkspaceSearch</RootNamespace>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mahakala.Contracts\Mahakala.Contracts.csproj" />
+    <PackageReference Include="Avalonia" Version="12.2.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="StageWorkspaceSearchExtension" AfterTargets="Build">
+    <PropertyGroup>
+      <ExtensionOutput>$(MSBuildProjectDirectory)\..\..\src\Mahakala.App\bin\$(Configuration)\net11.0\extensions\Mahakala.Extensions.WorkspaceSearch</ExtensionOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <WorkspaceSearchOutputs Include="$(TargetDir)*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(ExtensionOutput)" />
+    <Copy SourceFiles="@(WorkspaceSearchOutputs)" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\extension.json" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

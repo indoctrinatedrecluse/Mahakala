@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Mahakala.Language.Solidity</AssemblyName>
+    <RootNamespace>Mahakala.Language.Solidity</RootNamespace>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mahakala.Contracts\Mahakala.Contracts.csproj" />
+  </ItemGroup>
+
+  <Target Name="StageSolidityExtension" AfterTargets="Build">
+    <PropertyGroup>
+      <ExtensionOutput>$(MSBuildProjectDirectory)\..\..\src\Mahakala.App\bin\$(Configuration)\net11.0\extensions\Mahakala.Language.Solidity</ExtensionOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <SolidityBuildOutputs Include="$(TargetDir)*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(ExtensionOutput)" />
+    <Copy SourceFiles="@(SolidityBuildOutputs)" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\extension.json;$(MSBuildProjectDirectory)\package.json;$(MSBuildProjectDirectory)\language-configuration.json" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(ExtensionOutput)\syntaxes" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\syntaxes\solidity.tmLanguage.json" DestinationFolder="$(ExtensionOutput)\syntaxes" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

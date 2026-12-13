@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.themestudio",
+  "name": "Harmonic Duality Visual Studio",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.ThemeStudio.dll",
+  "entryPoint": "Mahakala.Extensions.ThemeStudio.ThemeStudioExtension",
+  "capabilities": ["panel", "theme", "visuals"],
+  "dependencies": []
+}

@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Mahakala.App.ExtensionManagerWindow"
+        Title="Mahakala Extension Manager"
+        Icon="avares://Mahakala.App/Assets/mahakala.ico"
+        Width="760" Height="620" MinWidth="620" MinHeight="440"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*" Margin="18">
+        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Extension Manager" FontSize="20" FontWeight="SemiBold" />
+                <TextBlock x:Name="ExtensionRootText" FontSize="12" Foreground="#8D929E" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="Rescan and reload" Click="Refresh_OnClick" VerticalAlignment="Center" />
+        </Grid>
+        <ScrollViewer Grid.Row="1">
+            <StackPanel x:Name="ExtensionRows" Spacing="8" />
+        </ScrollViewer>
+    </Grid>
+</Window>

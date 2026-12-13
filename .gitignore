@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+dist/
+publish/
+*.user
+*.suo
+*.Cache
+.vs/
+.vscode/
+.idea/
+
+# Installer transient payload
+src/Mahakala.Installer/mahakala-payload.zip
+
+# Test results
+TestResults/
+*.trx
+*.coverage

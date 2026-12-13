@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.decompiler",
+  "name": "IL & C# Decompiler",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.Decompiler.dll",
+  "entryPoint": "Mahakala.Extensions.Decompiler.DecompilerExtension",
+  "capabilities": ["panel", "decompiler", "il"],
+  "dependencies": []
+}

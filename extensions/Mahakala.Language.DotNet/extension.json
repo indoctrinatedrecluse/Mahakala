@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.language.dotnet",
+  "name": ".NET and C# Language Support",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Language.DotNet.dll",
+  "entryPoint": "Mahakala.Language.DotNet.DotNetExtension",
+  "capabilities": ["language", "roslyn", "msbuild", "completion", "hover", "definition", "formatting", "snippets", "build", "diagnostics"],
+  "dependencies": []
+}

@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.projecteditor",
+  "name": ".NET Project & CPM Editor",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.ProjectEditor.dll",
+  "entryPoint": "Mahakala.Extensions.ProjectEditor.ProjectEditorExtension",
+  "capabilities": ["panel", "csproj", "cpm"],
+  "dependencies": []
+}

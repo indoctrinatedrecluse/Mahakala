@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.snippetstudio",
+  "name": "Snippet & Live Template Studio",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.SnippetStudio.dll",
+  "entryPoint": "Mahakala.Extensions.SnippetStudio.SnippetStudioExtension",
+  "capabilities": ["panel", "snippets"],
+  "dependencies": []
+}

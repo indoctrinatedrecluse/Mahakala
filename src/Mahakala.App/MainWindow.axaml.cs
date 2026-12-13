@@ -1,0 +1,962 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Mahakala.App.Docking;
+using Mahakala.App.Views;
+using Mahakala.Contracts;
+using Mahakala.Core;
+using Mahakala.ExtensionHost;
+using TextMateSharp.Grammars;
+
+namespace Mahakala.App;
+
+public partial class MainWindow : Window, IWorkspaceHostContext
+{
+    private const string StarterSolidityText =
+        "// Open a Solidity or C# file to begin editing.\npragma solidity ^0.8.20;\n\ncontract Sanctuary {\n    string public name = \"Mahakala\";\n}\n";
+
+    private readonly ExtensionManager _extensions;
+    private readonly CommandRegistry _commands;
+    private readonly GitService _gitService;
+    private readonly GitHubService _gitHubService;
+    private readonly LicenseService _licenseService;
+    private readonly UpdateService _updateService;
+    private readonly IAppLogger _logger;
+
+    private readonly FileTreeView _fileTree;
+    private readonly GitStudioView _gitStudio;
+    private readonly ProblemsView _problemsView;
+    private readonly BuildOutputView _buildOutputView;
+    private readonly GitGraphView _gitGraphView;
+    private readonly TerminalHostView _terminalHost;
+    private readonly LogsView _logsView;
+    private readonly IdeDockFactory _dockFactory;
+    private readonly BackgroundController _background;
+
+    private readonly List<BuildDiagnostic> _allDiagnostics = [];
+    private readonly List<SnippetContribution> _dynamicSnippets = [];
+    private readonly Dictionary<string, HashSet<int>> _breakpoints = new(StringComparer.OrdinalIgnoreCase);
+    private ThemeName _currentTheme = ThemeName.DarkPlus;
+    private string? _workspaceRoot;
+    private CancellationTokenSource? _buildCts;
+
+    public event EventHandler? WorkspaceChanged;
+    public event EventHandler? ActiveDocumentChanged;
+
+    public MainWindow(
+        ExtensionManager extensions,
+        CommandRegistry commands,
+        GitService gitService,
+        GitHubService gitHubService,
+        LicenseService licenseService,
+        UpdateService updateService,
+        IAppLogger logger)
+    {
+        _extensions = extensions;
+        _commands = commands;
+        _gitService = gitService;
+        _gitHubService = gitHubService;
+        _licenseService = licenseService;
+        _updateService = updateService;
+        _logger = logger;
+
+        InitializeComponent();
+
+        _fileTree = new FileTreeView(logger);
+        _gitStudio = new GitStudioView(gitService, gitHubService, logger);
+        _problemsView = new ProblemsView();
+        _buildOutputView = new BuildOutputView();
+        _gitGraphView = new GitGraphView();
+        _terminalHost = new TerminalHostView(logger);
+        _logsView = new LogsView(logger);
+        _background = new BackgroundController(this, BackgroundStillImage, BackgroundScrim, logger);
+
+        _dockFactory = new IdeDockFactory(
+            _fileTree,
+            _gitStudio,
+            _problemsView,
+            _buildOutputView,
+            _gitGraphView,
+            _terminalHost,
+            _logsView,
+            _extensions.Snapshot.Panels,
+            this,
+            _licenseService,
+            () => Dispatcher.UIThread.Post(async () => await ShowLicenseModalAsync(isLockout: false)));
+
+        InitializeDockLayout();
+        WireViewEvents();
+        RegisterCommands();
+
+        _extensions.Changed += OnExtensionsChanged;
+        _licenseService.LicenseChanged += (_, snap) => Dispatcher.UIThread.Post(() => ApplyLicenseSnapshot(snap));
+        KeyDown += MainWindow_OnKeyDown;
+        Opened += async (_, _) => await OnWindowOpenedAsync();
+        Closing += async (_, _) =>
+        {
+            _background.Dispose();
+            await _terminalHost.DisposeAsync();
+        };
+
+        OpenNewSolidityDocument(StarterSolidityText);
+        UpdateExtensionStatus();
+        ApplyLicenseSnapshot(_licenseService.Current);
+        _logger.Log(LogLevel.Info, "MainWindow", "Mahakala IDE shell initialized.");
+    }
+
+    private void InitializeDockLayout()
+    {
+        var layout = _dockFactory.CreateLayout();
+        _dockFactory.InitLayout(layout);
+        DockHost.Factory = _dockFactory;
+        DockHost.Layout = layout;
+    }
+
+    private void WireViewEvents()
+    {
+        _dockFactory.ActiveDocumentChanged += (_, editor) =>
+        {
+            UpdateActiveEditorStatus(editor);
+            ActiveDocumentChanged?.Invoke(this, EventArgs.Empty);
+        };
+
+        _fileTree.FileOpenRequested += async (_, path) => await OpenPathAsync(path);
+        _fileTree.OpenFolderRequested += async (_, _) => await OpenFolderAsync();
+        _fileTree.OpenInTerminalRequested += (_, dir) =>
+        {
+            _dockFactory.ActivateTool("Terminal");
+            _terminalHost.OpenNewTerminal(dir);
+        };
+        _fileTree.WorkspaceFilesChanged += async (_, _) => await _gitStudio.RefreshAsync();
+
+        _gitStudio.SnapshotUpdated += (_, snapshot) =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                _fileTree.UpdateGitStatuses(snapshot.RepoRoot, snapshot.Changes);
+                _gitGraphView.UpdateCommits(snapshot.Commits);
+                BranchStatus.Text = snapshot.IsRepository && snapshot.CurrentBranch is not null
+                    ? $"git:{snapshot.CurrentBranch}"
+                    : string.Empty;
+            });
+        };
+        _gitStudio.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => StatusText.Text = msg);
+        _gitStudio.OpenFileRequested += async (_, path) => await OpenPathAsync(path);
+
+        _problemsView.DiagnosticActivated += async (_, diagnostic) =>
+        {
+            if (!string.IsNullOrWhiteSpace(diagnostic.FilePath) && File.Exists(diagnostic.FilePath))
+                await OpenPathAsync(diagnostic.FilePath);
+            _dockFactory.ActiveEditor?.NavigateTo(diagnostic.StartLine + 1, diagnostic.StartColumn + 1);
+        };
+
+        _buildOutputView.LineActivated += (_, line) =>
+        {
+            var marker = line.IndexOf('(');
+            var comma = marker >= 0 ? line.IndexOf(',', marker + 1) : -1;
+            var end = comma >= 0 ? line.IndexOf(')', comma + 1) : -1;
+            if (marker < 0 || comma < 0 || end < 0
+                || !int.TryParse(line[(marker + 1)..comma], out var lineNumber)
+                || !int.TryParse(line[(comma + 1)..end], out var column))
+                return;
+            _dockFactory.ActiveEditor?.NavigateTo(lineNumber, column);
+        };
+    }
+
+    private void RegisterCommands()
+    {
+        _commands.Register(new AppCommand("file.new", "New Solidity File", "File", "Ctrl+N", "Create a new scratch Solidity buffer",
+            () => { OpenNewSolidityDocument(string.Empty); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("file.open", "Open File...", "File", "Ctrl+O", "Open a source file", OpenFileAsync));
+        _commands.Register(new AppCommand("file.openFolder", "Open Folder...", "File", "Ctrl+Shift+O", "Open a workspace folder", OpenFolderAsync));
+        _commands.Register(new AppCommand("file.save", "Save", "File", "Ctrl+S", "Save the active document", () => SaveActiveFileAsync(forceSaveAs: false)));
+        _commands.Register(new AppCommand("file.saveAs", "Save As...", "File", "Ctrl+Shift+S", "Save the active document to a new path", () => SaveActiveFileAsync(forceSaveAs: true)));
+        _commands.Register(new AppCommand("file.closeTab", "Close Active Tab", "File", "Ctrl+W", "Close the active editor tab",
+            () => { _dockFactory.CloseActiveDocument(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("file.exit", "Exit", "File", null, "Close Mahakala",
+            () => { Close(); return Task.CompletedTask; }));
+
+        _commands.Register(new AppCommand("edit.undo", "Undo", "Edit", "Ctrl+Z", null, () => { _dockFactory.ActiveEditor?.Editor.Undo(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.redo", "Redo", "Edit", "Ctrl+Y", null, () => { _dockFactory.ActiveEditor?.Editor.Redo(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.cut", "Cut", "Edit", "Ctrl+X", null, () => { _dockFactory.ActiveEditor?.Editor.Cut(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.copy", "Copy", "Edit", "Ctrl+C", null, () => { _dockFactory.ActiveEditor?.Editor.Copy(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.paste", "Paste", "Edit", "Ctrl+V", null, () => { _dockFactory.ActiveEditor?.Editor.Paste(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.selectAll", "Select All", "Edit", "Ctrl+A", null, () => { _dockFactory.ActiveEditor?.Editor.SelectAll(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.find", "Find in Active Editor", "Edit", "Ctrl+F", "Open in-editor Find bar",
+            () => { _dockFactory.ActiveEditor?.ShowFindReplace(showReplace: false); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.replace", "Find & Replace in Active Editor", "Edit", "Ctrl+H", "Open in-editor Find & Replace bar",
+            () => { _dockFactory.ActiveEditor?.ShowFindReplace(showReplace: true); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("edit.complete", "Trigger Code Completion", "Edit", "Ctrl+Space", "Show Roslyn/snippet completions",
+            () => _dockFactory.ActiveEditor is { } ed ? ed.ShowCompletionsAsync() : Task.CompletedTask));
+        _commands.Register(new AppCommand("edit.definition", "Go to Definition", "Edit", "F12", "Jump to symbol definition",
+            () => _dockFactory.ActiveEditor is { } ed ? ed.GoToDefinitionAsync() : Task.CompletedTask));
+        _commands.Register(new AppCommand("edit.references", "Find All References", "Edit", "Shift+F12", "Find all references to symbol", FindAllReferencesAsync));
+        _commands.Register(new AppCommand("edit.rename", "Rename Symbol...", "Edit", "F2", "Rename symbol across project", RenameSymbolAsync));
+        _commands.Register(new AppCommand("edit.format", "Format Document", "Edit", "Shift+Alt+F", "Format code using Roslyn",
+            () => _dockFactory.ActiveEditor is { } ed ? ed.FormatDocumentAsync() : Task.CompletedTask));
+        _commands.Register(new AppCommand("edit.findInFiles", "Find in Files", "Edit", "Ctrl+Shift+F", "Search across workspace files",
+            () => { _dockFactory.ActivateTool("WorkspaceSearch"); return Task.CompletedTask; }));
+
+        _commands.Register(new AppCommand("view.commandPalette", "Open Command Palette", "View", "Ctrl+Shift+P", "Search and run any command", ShowCommandPaletteAsync));
+        _commands.Register(new AppCommand("view.explorer", "Show Explorer", "View", null, "Focus the workspace file tree", () => { _dockFactory.ActivateTool("Explorer"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.outline", "Show Document Outline", "View", null, "Focus symbol outline tree", () => { _dockFactory.ActivateTool("Outline"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.gitStudio", "Show Source Control (Git & GitHub)", "View", null, "Focus Git & GitHub studio", () => { _dockFactory.ActivateTool("GitStudio"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.gitGraph", "Show Git Graph", "View", null, "Focus the commit & branch graph", () => { _dockFactory.ActivateTool("GitGraph"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.mergeTool", "Show Merge Conflicts", "View", null, "Focus merge conflict resolver", () => { _dockFactory.ActivateTool("MergeTool"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.problems", "Show Problems", "View", null, "Focus diagnostics & problems", () => { _dockFactory.ActivateTool("Problems"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.buildOutput", "Show Build Output", "View", null, "Focus compiler build output", () => { _dockFactory.ActivateTool("BuildOutput"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.terminal", "Show Terminal", "View", "Ctrl+`", "Focus the ConPTY terminal", () => { _dockFactory.ActivateTool("Terminal"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.logs", "Show Logs", "View", null, "Focus internal IDE logs", () => { _dockFactory.ActivateTool("Logs"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("view.resetLayout", "Reset Dock Layout", "View", null, "Restore default docking arrangement",
+            () => { InitializeDockLayout(); OpenNewSolidityDocument(StarterSolidityText); return Task.CompletedTask; }));
+
+        _commands.Register(new AppCommand("build.run", "Build Active File", "Build", "Ctrl+Shift+B", "Compile or analyze the active file", BuildActiveAsync));
+        _commands.Register(new AppCommand("build.cancel", "Cancel Active Build", "Build", null, "Cancel the running build", CancelBuildAsync));
+
+        _commands.Register(new AppCommand("tools.extensions", "Open Extension Manager", "Tools", null, "Inspect, enable, disable, or rescan extensions",
+            () => { new ExtensionManagerWindow(_extensions).Show(this); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.packages", "Package Manager (NuGet / npm / PyPI / crates)", "Tools", null, "Browse and install packages",
+            () => { _dockFactory.ActivateTool("PackageManager"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.toolchains", "Toolchain & SDK Health", "Tools", null, "Inspect detected compilers and SDKs",
+            () => { _dockFactory.ActivateTool("ToolchainHealth"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.byokChat", "Open AI Chat (BYOK)", "Tools", null, "Open BYOK AI Chat panel",
+            () => { _dockFactory.ActivateTool("ByokChat"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.antigravity", "Open Antigravity (ACP)", "Tools", null, "Open Antigravity ACP chat panel",
+            () => { _dockFactory.ActivateTool("AntigravityChat"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.debugger", "Open Debugger (DAP)", "Tools", null, "Open managed .NET DAP debugger",
+            () => { _dockFactory.ActivateTool("Debugger"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("debug.toggleBreakpoint", "Toggle Breakpoint", "Debug", "F9", "Toggle breakpoint on current line", ToggleBreakpointOnCurrentLineAsync));
+        _commands.Register(new AppCommand("tools.testExplorer", "Open Test Explorer", "Tools", null, "Discover and run .NET tests",
+            () => { _dockFactory.ActivateTool("TestExplorer"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.decompiler", "Open IL & C# Decompiler", "Tools", null, "Decompile .NET assemblies to C# and IL",
+            () => { _dockFactory.ActivateTool("Decompiler"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.hotReload", "Open Run / Hot Reload", "Tools", null, "Run or dotnet watch a .NET project",
+            () => { _dockFactory.ActivateTool("HotReload"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.dataStudio", "Open Data & EF Studio", "Tools", null, "Browse SQLite DBs and run EF Core commands",
+            () => { _dockFactory.ActivateTool("DataStudio"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.profiler", "Open Live Profiler", "Tools", null, "Monitor live CPU, memory, and GC metrics",
+            () => { _dockFactory.ActivateTool("Profiler"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.projectEditor", "Open Project Properties & CPM", "Tools", null, "Edit .csproj properties and Central Package Management",
+            () => { _dockFactory.ActivateTool("ProjectEditor"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.apiClient", "Open HTTP & REST Client", "Tools", null, "Send HTTP requests and parse .http files",
+            () => { _dockFactory.ActivateTool("ApiClient"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.snippetStudio", "Open Snippet Studio", "Tools", null, "Create and manage custom code snippets",
+            () => { _dockFactory.ActivateTool("SnippetStudio"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.axamlPreview", "Open AXAML Live Preview", "Tools", null, "Preview active .axaml file",
+            () => { _dockFactory.ActivateTool("AvaloniaPreview"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("tools.themeStudio", "Open Harmonic Duality Theme Studio", "Tools", null, "Visual theme and Skia ember canvas",
+            () => { _dockFactory.ActivateTool("ThemeStudio"); return Task.CompletedTask; }));
+
+        foreach (var extCmd in _extensions.Snapshot.Commands)
+        {
+            var cmd = extCmd;
+            _commands.Register(new AppCommand(cmd.Id, cmd.Title, cmd.Category, cmd.Shortcut, cmd.Description,
+                () => cmd.ExecuteAsync(CancellationToken.None)));
+        }
+
+        _commands.Register(new AppCommand("git.refresh", "Refresh Git & GitHub Status", "Git", null, "Reload repository status, graph, and GitHub workflows",
+            async () => { await _gitStudio.RefreshAsync(); await _gitStudio.RefreshGitHubAsync(); }));
+
+        _commands.Register(new AppCommand("terminal.new", "New Terminal (Default Profile)", "Terminal", null, "Open a new ConPTY terminal tab",
+            () => { _dockFactory.ActivateTool("Terminal"); _terminalHost.OpenNewTerminal(); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("terminal.powershell", "New PowerShell Terminal", "Terminal", null, "Launch PowerShell in ConPTY",
+            () => { _dockFactory.ActivateTool("Terminal"); _terminalHost.OpenNewTerminal(profileId: "pwsh"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("terminal.cygwin", "New Cygwin Bash Terminal", "Terminal", null, "Launch Cygwin Bash in ConPTY",
+            () => { _dockFactory.ActivateTool("Terminal"); _terminalHost.OpenNewTerminal(profileId: "cygwin"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("terminal.gitbash", "New Git Bash Terminal", "Terminal", null, "Launch Git Bash in ConPTY",
+            () => { _dockFactory.ActivateTool("Terminal"); _terminalHost.OpenNewTerminal(profileId: "git-bash"); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("terminal.cmd", "New Command Prompt Terminal", "Terminal", null, "Launch cmd.exe in ConPTY",
+            () => { _dockFactory.ActivateTool("Terminal"); _terminalHost.OpenNewTerminal(profileId: "cmd"); return Task.CompletedTask; }));
+
+        _commands.Register(new AppCommand("theme.darkplus", "Theme: Dark Plus", "Theme", null, null, () => ApplyEditorThemeAsync(ThemeName.DarkPlus)));
+        _commands.Register(new AppCommand("theme.monokai", "Theme: Monokai", "Theme", null, null, () => ApplyEditorThemeAsync(ThemeName.Monokai)));
+        _commands.Register(new AppCommand("theme.solarizeddark", "Theme: Solarized Dark", "Theme", null, null, () => ApplyEditorThemeAsync(ThemeName.SolarizedDark)));
+        _commands.Register(new AppCommand("theme.dark", "Theme: Dark (Classic)", "Theme", null, null, () => ApplyEditorThemeAsync(ThemeName.Dark)));
+        _commands.Register(new AppCommand("theme.lightplus", "Theme: Light Plus", "Theme", null, null, () => ApplyEditorThemeAsync(ThemeName.LightPlus)));
+
+        _commands.Register(new AppCommand("bg.video", "Background: Cinematic Looping Video", "View", null, "Use hardware-accelerated looping Mahakala video",
+            () => { _background.ApplyMode(BackgroundMode.Video); StatusText.Text = "Background: Cinematic Video"; return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("bg.image", "Background: Cinematic Still Image", "View", null, "Use static Mahakala key art",
+            () => { _background.ApplyMode(BackgroundMode.StillImage); StatusText.Text = "Background: Still Image"; return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("bg.solid", "Background: Solid Obsidian", "View", null, "Disable cinematic background",
+            () => { _background.ApplyMode(BackgroundMode.Solid); StatusText.Text = "Background: Solid Obsidian"; return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("bg.dim.70", "Background Dimming: Subtle (70%)", "View", null, null,
+            () => { _background.ApplyDimOpacity(0.70); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("bg.dim.58", "Background Dimming: Balanced (58%)", "View", null, null,
+            () => { _background.ApplyDimOpacity(0.58); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("bg.dim.42", "Background Dimming: Vivid (42%)", "View", null, null,
+            () => { _background.ApplyDimOpacity(0.42); return Task.CompletedTask; }));
+
+        _commands.Register(new AppCommand("help.license", "License & Activation...", "Help", null, "Manage license key, HWID, and view LICENSE agreement",
+            () => ShowLicenseModalAsync(isLockout: _licenseService.Current.IsLockedOut)));
+        _commands.Register(new AppCommand("help.updates", "Check for Updates...", "Help", null, "Check GitHub Releases for a newer Mahakala version",
+            () => ShowUpdaterModalAsync(null)));
+        _commands.Register(new AppCommand("help.about", "About Mahakala", "Help", null, "Show Mahakala version and architecture info", ShowAboutAsync));
+
+        _commands.Register(new AppCommand("lang.reset", "Language: Reset Syntax Highlighting (Auto-Detect)", "Language", null, "Revert active tab to file-extension language detection",
+            () => { _dockFactory.ActiveEditor?.ResetAutoLanguage(); return Task.CompletedTask; }));
+        foreach (var lang in _extensions.Snapshot.Languages)
+        {
+            var captured = lang;
+            _commands.Register(new AppCommand(
+                $"lang.switch.{captured.Id}",
+                $"Language: Switch Syntax Highlighting -> {captured.DisplayName}",
+                "Language",
+                null,
+                string.Join(", ", captured.FileExtensions),
+                () =>
+                {
+                    _dockFactory.ActiveEditor?.ForceLanguage(captured.Id, captured.DisplayName, captured.TextMateScopeName);
+                    return Task.CompletedTask;
+                }));
+        }
+    }
+
+    private async void CommandMenu_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Control { Tag: string commandId })
+        {
+            try
+            {
+                await _commands.TryExecuteAsync(commandId);
+            }
+            catch (Exception ex)
+            {
+                _logger.Log(LogLevel.Error, "Command", $"Command '{commandId}' failed: {ex.Message}");
+                StatusText.Text = $"Command failed: {ex.Message}";
+            }
+        }
+    }
+
+    private async void MainWindow_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        string? commandId = (ctrl, shift, e.Key) switch
+        {
+            (true, true, Key.P) or (false, false, Key.F1) => "view.commandPalette",
+            (true, false, Key.N) => "file.new",
+            (true, false, Key.O) => "file.open",
+            (true, true, Key.O) => "file.openFolder",
+            (true, false, Key.S) => "file.save",
+            (true, true, Key.S) => "file.saveAs",
+            (true, false, Key.W) => "file.closeTab",
+            (true, true, Key.B) => "build.run",
+            (true, true, Key.F) => "edit.findInFiles",
+            (false, false, Key.F2) => "edit.rename",
+            (false, true, Key.F12) => "edit.references",
+            (false, false, Key.F9) => "debug.toggleBreakpoint",
+            (true, false, Key.OemTilde) => "view.terminal",
+            _ => null
+        };
+
+        if (commandId is not null)
+        {
+            e.Handled = true;
+            try
+            {
+                await _commands.TryExecuteAsync(commandId);
+            }
+            catch (Exception ex)
+            {
+                _logger.Log(LogLevel.Error, "Shortcut", $"Shortcut '{commandId}' failed: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task ShowCommandPaletteAsync()
+    {
+        var palette = new CommandPaletteWindow(_commands);
+        await palette.ShowDialog(this);
+    }
+
+    private DocumentEditorView OpenNewSolidityDocument(string content)
+    {
+        var editor = new DocumentEditorView(null, content, _extensions.Snapshot, _currentTheme);
+        AttachEditorEvents(editor);
+        _dockFactory.OpenDocument(editor);
+        return editor;
+    }
+
+    private void AttachEditorEvents(DocumentEditorView editor)
+    {
+        editor.StateChanged += (_, _) =>
+        {
+            if (ReferenceEquals(editor, _dockFactory.ActiveEditor))
+                UpdateActiveEditorStatus(editor);
+        };
+        editor.CaretChanged += (_, _) =>
+        {
+            if (ReferenceEquals(editor, _dockFactory.ActiveEditor))
+                UpdateCaretStatus(editor);
+        };
+        editor.LiveDiagnosticsUpdated += (_, diags) =>
+        {
+            if (ReferenceEquals(editor, _dockFactory.ActiveEditor))
+            {
+                _problemsView.SetDiagnostics(diags);
+                _dockFactory.UpdateProblemsCount(diags.Count);
+            }
+        };
+        editor.GoToDefinitionRequested += async (_, loc) =>
+        {
+            if (File.Exists(loc.FilePath))
+                await OpenPathAsync(loc.FilePath);
+            _dockFactory.ActiveEditor?.NavigateTo(loc.Line + 1, loc.Column + 1);
+        };
+    }
+
+    private async Task OpenFolderAsync()
+    {
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Open workspace folder",
+                AllowMultiple = false
+            });
+            if (folders.Count == 0)
+                return;
+            var path = folders[0].TryGetLocalPath();
+            if (path is null)
+            {
+                StatusText.Text = "This folder is not available through the local file system.";
+                return;
+            }
+
+            _workspaceRoot = path;
+            _fileTree.SetWorkspaceRoot(path);
+            _terminalHost.SetWorkingDirectory(path);
+            await _gitStudio.SetWorkingDirectoryAsync(path);
+            _dockFactory.ActivateTool("Explorer");
+            WorkspaceChanged?.Invoke(this, EventArgs.Empty);
+            StatusText.Text = $"Workspace opened: {path}";
+        }
+        catch (Exception ex)
+        {
+            _logger.Log(LogLevel.Error, "Workspace", $"Open folder failed: {ex.Message}");
+            StatusText.Text = $"Could not open folder: {ex.Message}";
+        }
+    }
+
+    private async Task OpenFileAsync()
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open source file",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Source files") { Patterns = ["*.sol", "*.cs", "*.json", "*.md", "*.ts", "*.js", "*.py", "*.ps1", "*.sh"] },
+                    new FilePickerFileType("All files") { Patterns = ["*.*"] }
+                ]
+            });
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
+                await OpenPathAsync(path);
+        }
+        catch (Exception ex)
+        {
+            _logger.Log(LogLevel.Error, "Editor", $"Open file failed: {ex.Message}");
+            StatusText.Text = $"Could not open file: {ex.Message}";
+        }
+    }
+
+    private async Task OpenPathAsync(string path)
+    {
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            var existing = _dockFactory.GetAllEditors().FirstOrDefault(e =>
+                e.FilePath is not null && string.Equals(e.FilePath, fullPath,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                _dockFactory.OpenDocument(existing);
+                return;
+            }
+
+            var content = await File.ReadAllTextAsync(fullPath);
+            var editor = new DocumentEditorView(fullPath, content, _extensions.Snapshot, _currentTheme);
+            AttachEditorEvents(editor);
+            editor.SetDiagnostics(_allDiagnostics);
+            _dockFactory.OpenDocument(editor);
+            StatusText.Text = $"Opened {Path.GetFileName(fullPath)}";
+        }
+        catch (Exception ex)
+        {
+            _logger.Log(LogLevel.Error, "Editor", $"Could not open '{path}': {ex.Message}");
+            StatusText.Text = $"Could not open file: {ex.Message}";
+        }
+    }
+
+    private async Task<bool> SaveActiveFileAsync(bool forceSaveAs)
+    {
+        var editor = _dockFactory.ActiveEditor;
+        if (editor is null)
+            return false;
+
+        try
+        {
+            if (forceSaveAs || editor.FilePath is null)
+            {
+                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Save source file",
+                    SuggestedFileName = editor.FilePath is null ? "Contract.sol" : Path.GetFileName(editor.FilePath),
+                    DefaultExtension = "sol",
+                    FileTypeChoices =
+                    [
+                        new FilePickerFileType("Solidity source") { Patterns = ["*.sol"] },
+                        new FilePickerFileType("C# source") { Patterns = ["*.cs"] },
+                        new FilePickerFileType("All files") { Patterns = ["*.*"] }
+                    ]
+                });
+                if (file is null || file.TryGetLocalPath() is not { } savePath)
+                    return false;
+                editor.SetFilePath(savePath);
+            }
+
+            await File.WriteAllTextAsync(editor.FilePath!, editor.Editor.Text);
+            editor.MarkSaved();
+            _fileTree.Refresh();
+            await _gitStudio.RefreshAsync();
+            StatusText.Text = $"Saved {Path.GetFileName(editor.FilePath)}";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.Log(LogLevel.Error, "Editor", $"Save failed: {ex.Message}");
+            StatusText.Text = $"Could not save file: {ex.Message}";
+            return false;
+        }
+    }
+
+    private async Task BuildActiveAsync()
+    {
+        if (_buildCts is not null)
+            return;
+
+        var editor = _dockFactory.ActiveEditor;
+        if (editor is null)
+        {
+            StatusText.Text = "Open a file before building.";
+            return;
+        }
+
+        if (editor.FilePath is null)
+        {
+            var saved = await SaveActiveFileAsync(forceSaveAs: false);
+            if (!saved || editor.FilePath is null)
+            {
+                StatusText.Text = "Save the source file before building.";
+                return;
+            }
+        }
+
+        var activePath = editor.FilePath;
+        var extension = Path.GetExtension(activePath);
+        var language = _extensions.Snapshot.Languages.FirstOrDefault(candidate =>
+            candidate.FileExtensions.Any(fe => fe.Equals(extension, StringComparison.OrdinalIgnoreCase)));
+        var provider = language is null
+            ? null
+            : _extensions.Snapshot.BuildProviders.FirstOrDefault(p => p.LanguageId.Equals(language.Id, StringComparison.OrdinalIgnoreCase));
+
+        if (provider is null)
+        {
+            StatusText.Text = $"No active build provider supports '{extension}'.";
+            return;
+        }
+
+        _buildOutputView.Clear();
+        _allDiagnostics.Clear();
+        _problemsView.SetDiagnostics(_allDiagnostics);
+        _dockFactory.UpdateProblemsCount(0);
+        foreach (var ed in _dockFactory.GetAllEditors())
+            ed.SetDiagnostics(_allDiagnostics);
+
+        _dockFactory.ActivateTool("BuildOutput");
+        _buildCts = new CancellationTokenSource();
+        StatusText.Text = $"Building with {language!.DisplayName}...";
+        _buildOutputView.AddLine($"Build started for {activePath}");
+
+        var progress = new Progress<ProcessOutputLine>(line =>
+            Dispatcher.UIThread.Post(() => _buildOutputView.AddLine((line.IsError ? "[stderr] " : "") + line.Text)));
+        var root = _workspaceRoot is not null && IsWithin(_workspaceRoot, activePath)
+            ? _workspaceRoot
+            : Path.GetDirectoryName(activePath)!;
+
+        try
+        {
+            var result = await provider.BuildAsync(new BuildRequest(activePath, editor.Editor.Text, root), progress, _buildCts.Token);
+            _allDiagnostics.AddRange(result.Diagnostics);
+            _problemsView.SetDiagnostics(_allDiagnostics);
+            _dockFactory.UpdateProblemsCount(_allDiagnostics.Count);
+            foreach (var ed in _dockFactory.GetAllEditors())
+                ed.SetDiagnostics(_allDiagnostics);
+
+            foreach (var diagnostic in result.Diagnostics)
+            {
+                var location = diagnostic.FilePath is null
+                    ? string.Empty
+                    : $"{diagnostic.FilePath}({diagnostic.StartLine + 1},{diagnostic.StartColumn + 1}): ";
+                _buildOutputView.AddLine($"{location}{diagnostic.Severity} {diagnostic.Code}: {diagnostic.Message}");
+            }
+            _buildOutputView.AddLine(result.Output);
+
+            if (result.Diagnostics.Count > 0)
+                _dockFactory.ActivateTool("Problems");
+
+            StatusText.Text = result.Succeeded
+                ? $"Build succeeded · {result.Toolchain ?? language.DisplayName}"
+                : $"Build failed · {result.Diagnostics.Count} diagnostic(s) · {result.Toolchain ?? language.DisplayName}";
+        }
+        catch (OperationCanceledException)
+        {
+            _buildOutputView.AddLine("[canceled] Build was canceled by the user.");
+            StatusText.Text = "Build canceled";
+        }
+        catch (Exception ex)
+        {
+            _logger.Log(LogLevel.Error, "Build", ex.ToString());
+            _buildOutputView.AddLine(ex.ToString());
+            StatusText.Text = $"Build failed: {ex.Message}";
+        }
+        finally
+        {
+            _buildCts?.Dispose();
+            _buildCts = null;
+        }
+    }
+
+    private Task CancelBuildAsync()
+    {
+        if (_buildCts is not null)
+        {
+            StatusText.Text = "Canceling build...";
+            _buildCts.Cancel();
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task ApplyEditorThemeAsync(ThemeName themeName)
+    {
+        _currentTheme = themeName;
+        foreach (var editor in _dockFactory.GetAllEditors())
+            editor.ApplyTheme(themeName);
+        StatusText.Text = $"Applied theme: {themeName}";
+        return Task.CompletedTask;
+    }
+
+    private async Task OnWindowOpenedAsync()
+    {
+        try
+        {
+            await _licenseService.ValidateHeartbeatAsync();
+            if (_licenseService.Current.IsLockedOut)
+            {
+                await ShowLicenseModalAsync(isLockout: true);
+            }
+        }
+        catch { }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var check = await _updateService.CheckForUpdatesAsync();
+                if (check.UpdateAvailable)
+                    Dispatcher.UIThread.Post(async () => await ShowUpdaterModalAsync(check));
+            }
+            catch { }
+        });
+    }
+
+    private void ApplyLicenseSnapshot(LicenseSnapshot snap)
+    {
+        TopLicenseBadge.Update(snap);
+        StatusLicenseBadge.Update(snap);
+    }
+
+    private async Task ShowLicenseModalAsync(bool isLockout)
+    {
+        var win = new LicenseWindow(_licenseService, UpdateService.CurrentVersion, isLockout);
+        await win.ShowDialog(this);
+    }
+
+    private async Task ShowUpdaterModalAsync(UpdateCheckResult? initialResult)
+    {
+        var win = new UpdaterWindow(_updateService, initialResult);
+        await win.ShowDialog(this);
+    }
+
+    private async Task ShowAboutAsync()
+    {
+        var dialog = new Window
+        {
+            Title = "About Mahakala",
+            Width = 600,
+            Height = 520,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = new SolidColorBrush(Color.Parse("#191C23"))
+        };
+
+        static Button MakeLinkBtn(string label, string url)
+        {
+            var btn = new Button
+            {
+                Content = label,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 5),
+                FontSize = 11
+            };
+            btn.Click += (_, _) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch { }
+            };
+            return btn;
+        }
+
+        var licenseText = LoadLicenseAgreementText();
+        var licenseBox = new TextBox
+        {
+            IsReadOnly = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Text = licenseText,
+            FontFamily = new FontFamily("Consolas, Menlo, Monospace"),
+            FontSize = 11,
+            Height = 200,
+            Background = new SolidColorBrush(Color.Parse("#0F1116")),
+            Foreground = new SolidColorBrush(Color.Parse("#C9CDD6"))
+        };
+
+        var okBtn = new Button
+        {
+            Content = "Close",
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 6),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right
+        };
+        okBtn.Click += (_, _) => dialog.Close();
+
+        var links = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                MakeLinkBtn("GitHub: indoctrinatedrecluse", "https://github.com/indoctrinatedrecluse/"),
+                MakeLinkBtn("Portfolio Website", "https://portfolio-flutter-78bcf.web.app/")
+            }
+        };
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = $"Mahakala IDE v{UpdateService.CurrentVersion}", FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#D5A65A")) },
+                new TextBlock { Text = "Created by Abhishek Mitra (indoctrinatedrecluse)", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#ECE9E2")) },
+                new TextBlock { Text = "Cross-platform Solidity & .NET IDE built with Avalonia UI, Dock.Avalonia, AvaloniaEdit + TextMate, Roslyn/MSBuild, Git/GitHub CLI Studio, ConPTY, and Licensor.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#AEB3BD")) },
+                links,
+                new TextBlock { Text = $"Log file: {_logger.LogFilePath}", FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#8D929E")) },
+                new TextBlock { Text = "LICENSE", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#8D929E")) },
+                licenseBox,
+                okBtn
+            }
+        };
+        await dialog.ShowDialog(this);
+    }
+
+    private static string LoadLicenseAgreementText()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "LICENSE"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "LICENSE"))
+        };
+        foreach (var path in candidates)
+        {
+            if (File.Exists(path))
+                return File.ReadAllText(path);
+        }
+        return "Copyright (c) 2026 Abhishek Mitra (indoctrinatedrecluse). All Rights Reserved.\nContact abmitra1999@gmail.com for written permission to modify, redistribute, or sell.";
+    }
+
+    private void OnExtensionsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            foreach (var editor in _dockFactory.GetAllEditors())
+                editor.RefreshExtensions(_extensions.Snapshot);
+            UpdateActiveEditorStatus(_dockFactory.ActiveEditor);
+            UpdateExtensionStatus();
+        });
+    }
+
+    private void UpdateExtensionStatus()
+    {
+        var active = _extensions.Snapshot.Extensions.Count(e => e.State == ExtensionState.Active);
+        var conflicts = _extensions.Snapshot.Extensions.Count(e => e.State == ExtensionState.Conflict);
+        StatusText.Text = conflicts > 0
+            ? $"{active} extensions active · {conflicts} conflict(s) detected"
+            : $"{active} extensions active";
+    }
+
+    private void UpdateActiveEditorStatus(DocumentEditorView? editor)
+    {
+        if (editor is null)
+        {
+            DocumentTitle.Text = "Mahakala";
+            LanguageStatus.Text = "No active editor";
+            CaretStatus.Text = "UTF-8";
+            return;
+        }
+        var name = editor.FilePath is null ? "Untitled.sol" : Path.GetFileName(editor.FilePath);
+        DocumentTitle.Text = editor.IsDirty ? $"{name} *" : name;
+        LanguageStatus.Text = editor.LanguageDisplayName;
+        UpdateCaretStatus(editor);
+    }
+
+    private void UpdateCaretStatus(DocumentEditorView editor)
+    {
+        var loc = editor.Editor.TextArea.Caret.Location;
+        CaretStatus.Text = $"Ln {loc.Line}, Col {loc.Column}   ·   UTF-8";
+    }
+
+    private static bool IsWithin(string root, string path)
+    {
+        var relative = Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(path));
+        return relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    // IWorkspaceHostContext implementation for UI extensions
+    string? IWorkspaceHostContext.WorkspaceRoot => _workspaceRoot;
+    string? IWorkspaceHostContext.ActiveFilePath => _dockFactory.ActiveEditor?.FilePath;
+    string? IWorkspaceHostContext.ActiveDocumentText => _dockFactory.ActiveEditor?.Editor.Text;
+    int IWorkspaceHostContext.ActiveCaretOffset => _dockFactory.ActiveEditor?.Editor.CaretOffset ?? 0;
+    IReadOnlyList<ILanguageServiceProvider> IWorkspaceHostContext.LanguageServices => _extensions.Snapshot.LanguageServices;
+    IReadOnlyList<SnippetContribution> IWorkspaceHostContext.Snippets =>
+        _extensions.Snapshot.Snippets.Concat(_dynamicSnippets).ToArray();
+
+    IReadOnlyDictionary<string, IReadOnlySet<int>> IWorkspaceHostContext.GetAllBreakpoints() =>
+        _breakpoints.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)new HashSet<int>(p.Value), StringComparer.OrdinalIgnoreCase);
+
+    void IWorkspaceHostContext.ToggleBreakpoint(string filePath, int line)
+    {
+        var full = Path.GetFullPath(filePath);
+        if (!_breakpoints.TryGetValue(full, out var set))
+            _breakpoints[full] = set = [];
+        if (!set.Add(line))
+            set.Remove(line);
+        StatusText.Text = set.Contains(line)
+            ? $"Breakpoint set at {Path.GetFileName(full)}:{line}"
+            : $"Breakpoint removed at {Path.GetFileName(full)}:{line}";
+    }
+
+    void IWorkspaceHostContext.RegisterDynamicSnippet(SnippetContribution snippet)
+    {
+        _dynamicSnippets.RemoveAll(s => s.LanguageId.Equals(snippet.LanguageId, StringComparison.OrdinalIgnoreCase)
+                                       && s.Prefix.Equals(snippet.Prefix, StringComparison.OrdinalIgnoreCase));
+        _dynamicSnippets.Add(snippet);
+    }
+
+    private Task ToggleBreakpointOnCurrentLineAsync()
+    {
+        if (_dockFactory.ActiveEditor is { FilePath: { } path } ed)
+            ((IWorkspaceHostContext)this).ToggleBreakpoint(path, ed.Editor.TextArea.Caret.Line);
+        return Task.CompletedTask;
+    }
+
+    private async Task FindAllReferencesAsync()
+    {
+        var editor = _dockFactory.ActiveEditor;
+        if (editor is null) return;
+        var svc = _extensions.Snapshot.LanguageServices.FirstOrDefault(s => s.LanguageId.Equals(editor.LanguageId, StringComparison.OrdinalIgnoreCase));
+        if (svc is null) return;
+
+        var path = editor.FilePath ?? Path.Combine(Path.GetTempPath(), "Scratch.cs");
+        var refs = await svc.FindReferencesAsync(new BuildRequest(path, editor.Editor.Text, _workspaceRoot ?? Path.GetDirectoryName(path)!), editor.Editor.CaretOffset);
+        _buildOutputView.Clear();
+        foreach (var r in refs)
+            _buildOutputView.AddLine($"{r.FilePath}({r.Line + 1},{r.Column + 1}): Reference");
+        _dockFactory.ActivateTool("BuildOutput");
+        StatusText.Text = $"Found {refs.Count} reference(s).";
+    }
+
+    private async Task RenameSymbolAsync()
+    {
+        var editor = _dockFactory.ActiveEditor;
+        if (editor is null) return;
+        var svc = _extensions.Snapshot.LanguageServices.FirstOrDefault(s => s.LanguageId.Equals(editor.LanguageId, StringComparison.OrdinalIgnoreCase));
+        if (svc is null) return;
+
+        var box = new TextBox { PlaceholderText = "New symbol name...", MinWidth = 280 };
+        string? newName = null;
+        var dlg = new Window
+        {
+            Title = "Rename Symbol",
+            Width = 340,
+            Height = 135,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            Background = new SolidColorBrush(Color.Parse("#191C23"))
+        };
+        var ok = new Button { Content = "Rename", IsDefault = true };
+        ok.Click += (_, _) => { newName = box.Text?.Trim(); dlg.Close(); };
+        dlg.Content = new StackPanel
+        {
+            Margin = new Thickness(14),
+            Spacing = 10,
+            Children = { box, ok }
+        };
+        await dlg.ShowDialog(this);
+        if (string.IsNullOrWhiteSpace(newName)) return;
+
+        var path = editor.FilePath ?? Path.Combine(Path.GetTempPath(), "Scratch.cs");
+        var edits = await svc.RenameSymbolAsync(new BuildRequest(path, editor.Editor.Text, _workspaceRoot ?? Path.GetDirectoryName(path)!), editor.Editor.CaretOffset, newName);
+        foreach (var edit in edits)
+        {
+            await File.WriteAllTextAsync(edit.FilePath, edit.NewContent);
+            var openEd = _dockFactory.GetAllEditors().FirstOrDefault(e => e.FilePath is not null && e.FilePath.Equals(edit.FilePath, StringComparison.OrdinalIgnoreCase));
+            if (openEd is not null)
+            {
+                openEd.Editor.Text = edit.NewContent;
+                openEd.MarkSaved();
+            }
+        }
+        StatusText.Text = $"Renamed symbol across {edits.Count} file(s).";
+    }
+
+    async Task IWorkspaceHostContext.OpenFileAsync(string path, int? line, int? column)
+    {
+        await OpenPathAsync(path);
+        if (line is not null)
+            _dockFactory.ActiveEditor?.NavigateTo(line.Value, column ?? 1);
+    }
+
+    async Task IWorkspaceHostContext.RefreshWorkspaceAsync()
+    {
+        _fileTree.Refresh();
+        await _gitStudio.RefreshAsync();
+    }
+
+    void IWorkspaceHostContext.SetStatusMessage(string message)
+    {
+        Dispatcher.UIThread.Post(() => StatusText.Text = message);
+    }
+}

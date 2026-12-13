@@ -1,0 +1,556 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using AvaloniaEdit;
+using AvaloniaEdit.CodeCompletion;
+using AvaloniaEdit.Document;
+using AvaloniaEdit.Editing;
+using AvaloniaEdit.TextMate;
+using Mahakala.Contracts;
+using Mahakala.ExtensionHost;
+using TextMateSharp.Grammars;
+
+namespace Mahakala.App.Views;
+
+public sealed class DocumentEditorView : UserControl
+{
+    private readonly DiagnosticRenderer _diagnosticRenderer = new();
+    private RegistryOptions _registryOptions;
+    private TextMate.Installation _textMateInstallation;
+    private ExtensionManagerSnapshot _extensionSnapshot;
+    private ThemeName _themeName;
+    private bool _suppressDirty;
+    private CompletionWindow? _completionWindow;
+    private CancellationTokenSource? _diagCts;
+
+    private readonly Border _findBar;
+    private readonly TextBox _findBox = new() { PlaceholderText = "Find...", FontSize = 12, Width = 200 };
+    private readonly TextBox _replaceBox = new() { PlaceholderText = "Replace...", FontSize = 12, Width = 180 };
+    private readonly CheckBox _matchCaseCheck = new() { Content = "Aa", FontSize = 11 };
+    private readonly CheckBox _wholeWordCheck = new() { Content = "W", FontSize = 11 };
+    private readonly CheckBox _regexCheck = new() { Content = ".*", FontSize = 11 };
+    private readonly TextBlock _matchCountText = new() { Text = "", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#AEB3BD")), VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _replaceRow = new() { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false };
+    private List<(int Offset, int Length)> _matches = [];
+    private int _currentMatchIndex = -1;
+
+    public DocumentEditorView(
+        string? filePath,
+        string initialText,
+        ExtensionManagerSnapshot extensionSnapshot,
+        ThemeName themeName = ThemeName.DarkPlus)
+    {
+        FilePath = filePath is null ? null : Path.GetFullPath(filePath);
+        _extensionSnapshot = extensionSnapshot;
+        _themeName = themeName;
+
+        Editor = new TextEditor
+        {
+            ShowLineNumbers = true,
+            FontFamily = new FontFamily("Consolas, Menlo, Monospace"),
+            FontSize = 14,
+            Padding = new Avalonia.Thickness(8),
+            Background = Brushes.Transparent,
+            Foreground = new SolidColorBrush(Color.Parse("#D8D6D0")),
+            WordWrap = false
+        };
+        Editor.TextArea.Background = Brushes.Transparent;
+
+        _registryOptions = CreateRegistryOptions(themeName, extensionSnapshot);
+        _textMateInstallation = Editor.InstallTextMate(_registryOptions);
+        Editor.TextArea.TextView.BackgroundRenderers.Add(_diagnosticRenderer);
+
+        _suppressDirty = true;
+        Editor.Text = initialText;
+        _suppressDirty = false;
+
+        Editor.Document.Changed += (_, _) =>
+        {
+            if (_suppressDirty)
+                return;
+            if (!IsDirty)
+            {
+                IsDirty = true;
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
+            ScheduleLiveDiagnostics();
+        };
+
+        Editor.TextArea.Caret.PositionChanged += (_, _) => CaretChanged?.Invoke(this, EventArgs.Empty);
+        Editor.TextArea.TextEntered += async (_, e) =>
+        {
+            if (e.Text == ".")
+                await ShowCompletionsAsync();
+        };
+        Editor.KeyDown += async (_, e) =>
+        {
+            var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+
+            if (ctrl && e.Key == Key.Space)
+            {
+                e.Handled = true;
+                await ShowCompletionsAsync();
+            }
+            else if (e.Key == Key.F12)
+            {
+                e.Handled = true;
+                await GoToDefinitionAsync();
+            }
+            else if (shift && alt && e.Key == Key.F)
+            {
+                e.Handled = true;
+                await FormatDocumentAsync();
+            }
+            else if (ctrl && e.Key == Key.F)
+            {
+                e.Handled = true;
+                ShowFindReplace(showReplace: false);
+            }
+            else if (ctrl && e.Key == Key.H)
+            {
+                e.Handled = true;
+                ShowFindReplace(showReplace: true);
+            }
+            else if (e.Key == Key.F3)
+            {
+                e.Handled = true;
+                FindNext(backward: shift);
+            }
+        };
+
+        Editor.PointerHover += async (_, e) => await ShowHoverAtPointAsync(e);
+        Editor.PointerHoverStopped += (_, _) => ToolTip.SetIsOpen(Editor, false);
+
+        _findBar = BuildFindReplaceBar();
+        ApplyLanguageForPath(FilePath);
+
+        var rootGrid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        rootGrid.Children.Add(_findBar);
+        Grid.SetRow(Editor, 1);
+        rootGrid.Children.Add(Editor);
+        Content = rootGrid;
+    }
+
+    public TextEditor Editor { get; }
+    public string? FilePath { get; private set; }
+    public bool IsDirty { get; private set; }
+    public string LanguageId { get; private set; } = "plaintext";
+    public string LanguageDisplayName { get; private set; } = "Plain text";
+
+    public event EventHandler? StateChanged;
+    public event EventHandler? CaretChanged;
+    public event EventHandler<IReadOnlyList<BuildDiagnostic>>? LiveDiagnosticsUpdated;
+    public event EventHandler<SourceLocationResult>? GoToDefinitionRequested;
+
+    public void SetFilePath(string fullPath)
+    {
+        FilePath = Path.GetFullPath(fullPath);
+        ApplyLanguageForPath(FilePath);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        ScheduleLiveDiagnostics();
+    }
+
+    public void MarkSaved()
+    {
+        IsDirty = false;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RefreshExtensions(ExtensionManagerSnapshot snapshot)
+    {
+        _extensionSnapshot = snapshot;
+        ApplyTheme(_themeName);
+        ScheduleLiveDiagnostics();
+    }
+
+    public void ForceLanguage(string languageId, string displayName, string? textMateScopeName = null)
+    {
+        LanguageId = languageId;
+        LanguageDisplayName = displayName;
+        var tmLang = _registryOptions.GetAvailableLanguages().FirstOrDefault(l =>
+            l.Id.Equals(languageId, StringComparison.OrdinalIgnoreCase)
+            || (l.Aliases?.Any(a => a.Equals(displayName, StringComparison.OrdinalIgnoreCase)) ?? false));
+        if (tmLang is not null)
+            _textMateInstallation.SetGrammar(_registryOptions.GetScopeByLanguageId(tmLang.Id));
+        else if (!string.IsNullOrWhiteSpace(textMateScopeName))
+            _textMateInstallation.SetGrammar(textMateScopeName);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ResetAutoLanguage()
+    {
+        ApplyLanguageForPath(FilePath);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ShowFindReplace(bool showReplace)
+    {
+        _findBar.IsVisible = true;
+        _replaceRow.IsVisible = showReplace;
+        if (!string.IsNullOrEmpty(Editor.SelectedText) && !Editor.SelectedText.Contains('\n'))
+            _findBox.Text = Editor.SelectedText;
+        UpdateMatches();
+        _findBox.Focus();
+        _findBox.SelectAll();
+    }
+
+    private Border BuildFindReplaceBar()
+    {
+        _findBox.TextChanged += (_, _) => UpdateMatches();
+        _matchCaseCheck.IsCheckedChanged += (_, _) => UpdateMatches();
+        _wholeWordCheck.IsCheckedChanged += (_, _) => UpdateMatches();
+        _regexCheck.IsCheckedChanged += (_, _) => UpdateMatches();
+
+        _findBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                FindNext(backward: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                _findBar.IsVisible = false;
+                Editor.Focus();
+                e.Handled = true;
+            }
+        };
+
+        var prevBtn = new Button { Content = "↑", FontSize = 11, Padding = new Thickness(7, 3) };
+        prevBtn.Click += (_, _) => FindNext(backward: true);
+        var nextBtn = new Button { Content = "↓", FontSize = 11, Padding = new Thickness(7, 3) };
+        nextBtn.Click += (_, _) => FindNext(backward: false);
+        var toggleReplaceBtn = new Button { Content = "⇄", FontSize = 11, Padding = new Thickness(7, 3) };
+        toggleReplaceBtn.Click += (_, _) => _replaceRow.IsVisible = !_replaceRow.IsVisible;
+        var closeBtn = new Button { Content = "×", FontSize = 12, Padding = new Thickness(7, 2) };
+        closeBtn.Click += (_, _) => { _findBar.IsVisible = false; Editor.Focus(); };
+
+        var findRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { toggleReplaceBtn, _findBox, _matchCaseCheck, _wholeWordCheck, _regexCheck, _matchCountText, prevBtn, nextBtn, closeBtn }
+        };
+
+        var replaceBtn = new Button { Content = "Replace", FontSize = 11, Padding = new Thickness(8, 3) };
+        replaceBtn.Click += (_, _) => ReplaceCurrent();
+        var replaceAllBtn = new Button { Content = "Replace All", FontSize = 11, Padding = new Thickness(8, 3) };
+        replaceAllBtn.Click += (_, _) => ReplaceAll();
+
+        _replaceRow.Children.Add(_replaceBox);
+        _replaceRow.Children.Add(replaceBtn);
+        _replaceRow.Children.Add(replaceAllBtn);
+
+        return new Border
+        {
+            IsVisible = false,
+            Background = new SolidColorBrush(Color.Parse("#DD191C23")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#303644")),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(8, 6),
+            Child = new StackPanel { Spacing = 6, Children = { findRow, _replaceRow } }
+        };
+    }
+
+    private void UpdateMatches()
+    {
+        _matches.Clear();
+        _currentMatchIndex = -1;
+        var query = _findBox.Text;
+        if (string.IsNullOrEmpty(query) || string.IsNullOrEmpty(Editor.Text))
+        {
+            _matchCountText.Text = string.Empty;
+            return;
+        }
+
+        try
+        {
+            var pattern = _regexCheck.IsChecked == true ? query : Regex.Escape(query);
+            if (_wholeWordCheck.IsChecked == true)
+                pattern = $@"\b{pattern}\b";
+            var options = _matchCaseCheck.IsChecked == true ? RegexOptions.None : RegexOptions.IgnoreCase;
+            foreach (Match m in Regex.Matches(Editor.Text, pattern, options))
+            {
+                if (m.Length > 0)
+                    _matches.Add((m.Index, m.Length));
+            }
+            _matchCountText.Text = _matches.Count == 0 ? "No matches" : $"{_matches.Count} match(es)";
+            if (_matches.Count > 0)
+            {
+                _currentMatchIndex = 0;
+                SelectMatch(0);
+            }
+        }
+        catch
+        {
+            _matchCountText.Text = "Invalid regex";
+        }
+    }
+
+    private void FindNext(bool backward)
+    {
+        if (_matches.Count == 0) { UpdateMatches(); return; }
+        _currentMatchIndex = backward
+            ? (_currentMatchIndex - 1 + _matches.Count) % _matches.Count
+            : (_currentMatchIndex + 1) % _matches.Count;
+        SelectMatch(_currentMatchIndex);
+    }
+
+    private void SelectMatch(int index)
+    {
+        if (index < 0 || index >= _matches.Count) return;
+        var (offset, length) = _matches[index];
+        Editor.Select(offset, length);
+        var loc = Editor.Document.GetLocation(offset);
+        Editor.ScrollToLine(loc.Line);
+        _matchCountText.Text = $"{index + 1} of {_matches.Count}";
+    }
+
+    private void ReplaceCurrent()
+    {
+        if (_currentMatchIndex < 0 || _currentMatchIndex >= _matches.Count) return;
+        var (offset, length) = _matches[_currentMatchIndex];
+        Editor.Document.Replace(offset, length, _replaceBox.Text ?? string.Empty);
+        UpdateMatches();
+    }
+
+    private void ReplaceAll()
+    {
+        var query = _findBox.Text;
+        if (string.IsNullOrEmpty(query) || string.IsNullOrEmpty(Editor.Text)) return;
+        try
+        {
+            var pattern = _regexCheck.IsChecked == true ? query : Regex.Escape(query);
+            if (_wholeWordCheck.IsChecked == true)
+                pattern = $@"\b{pattern}\b";
+            var options = _matchCaseCheck.IsChecked == true ? RegexOptions.None : RegexOptions.IgnoreCase;
+            var replaced = Regex.Replace(Editor.Text, pattern, _replaceBox.Text ?? string.Empty, options);
+            Editor.Document.Text = replaced;
+            UpdateMatches();
+        }
+        catch { }
+    }
+
+    public void ApplyTheme(ThemeName themeName)
+    {
+        _themeName = themeName;
+        _registryOptions = CreateRegistryOptions(themeName, _extensionSnapshot);
+        _textMateInstallation.Dispose();
+        _textMateInstallation = Editor.InstallTextMate(_registryOptions);
+        ApplyLanguageForPath(FilePath);
+    }
+
+    public void SetDiagnostics(IReadOnlyList<BuildDiagnostic> allDiagnostics)
+    {
+        var matching = allDiagnostics.Where(d =>
+            d.FilePath is null || (FilePath is not null && string.Equals(
+                Path.GetFullPath(d.FilePath), FilePath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+            .ToArray();
+        _diagnosticRenderer.SetDiagnostics(matching);
+        Editor.TextArea.TextView.InvalidateLayer(_diagnosticRenderer.Layer);
+    }
+
+    public void NavigateTo(int lineNumber, int column)
+    {
+        if (Editor.Document.LineCount == 0)
+            return;
+        var clampedLine = Math.Clamp(lineNumber, 1, Editor.Document.LineCount);
+        var docLine = Editor.Document.GetLineByNumber(clampedLine);
+        var clampedCol = Math.Clamp(column, 1, docLine.Length + 1);
+        Editor.TextArea.Caret.Offset = Editor.Document.GetOffset(clampedLine, clampedCol);
+        Editor.ScrollToLine(clampedLine);
+        Editor.Focus();
+    }
+
+    public async Task ShowCompletionsAsync()
+    {
+        var items = new List<ICompletionData>();
+
+        foreach (var snippet in _extensionSnapshot.Snippets.Where(s => s.LanguageId.Equals(LanguageId, StringComparison.OrdinalIgnoreCase)))
+            items.Add(new IdeCompletionData(snippet.Prefix, snippet.Body, $"[Snippet] {snippet.Description}"));
+
+        var service = GetLanguageService();
+        if (service is not null)
+        {
+            try
+            {
+                var req = CreateBuildRequest();
+                var entries = await service.GetCompletionsAsync(req, Editor.CaretOffset);
+                foreach (var entry in entries)
+                    items.Add(new IdeCompletionData(entry.Label, entry.InsertText, entry.Detail ?? entry.Kind.ToString()));
+            }
+            catch { }
+        }
+
+        if (items.Count == 0)
+            return;
+
+        _completionWindow = new CompletionWindow(Editor.TextArea);
+        foreach (var item in items)
+            _completionWindow.CompletionList.CompletionData.Add(item);
+        _completionWindow.Closed += (_, _) => _completionWindow = null;
+        _completionWindow.Show();
+    }
+
+    public async Task GoToDefinitionAsync()
+    {
+        var service = GetLanguageService();
+        if (service is null)
+            return;
+        try
+        {
+            var loc = await service.GetDefinitionAsync(CreateBuildRequest(), Editor.CaretOffset);
+            if (loc is not null)
+                GoToDefinitionRequested?.Invoke(this, loc);
+        }
+        catch { }
+    }
+
+    public async Task FormatDocumentAsync()
+    {
+        var service = GetLanguageService();
+        if (service is null)
+            return;
+        try
+        {
+            var formatted = await service.FormatDocumentAsync(CreateBuildRequest());
+            if (formatted is not null && formatted != Editor.Text)
+            {
+                var caret = Math.Clamp(Editor.CaretOffset, 0, formatted.Length);
+                Editor.Document.Text = formatted;
+                Editor.CaretOffset = caret;
+            }
+        }
+        catch { }
+    }
+
+    private async Task ShowHoverAtPointAsync(PointerEventArgs e)
+    {
+        var service = GetLanguageService();
+        if (service is null)
+            return;
+
+        var pos = Editor.GetPositionFromPoint(e.GetPosition(Editor));
+        if (pos is null)
+            return;
+
+        try
+        {
+            var offset = Editor.Document.GetOffset(pos.Value.Line, pos.Value.Column);
+            var hover = await service.GetHoverAsync(CreateBuildRequest(), offset);
+            if (hover is not null && !string.IsNullOrWhiteSpace(hover.Content))
+            {
+                ToolTip.SetTip(Editor, hover.Content);
+                ToolTip.SetIsOpen(Editor, true);
+            }
+        }
+        catch { }
+    }
+
+    private void ScheduleLiveDiagnostics()
+    {
+        var service = GetLanguageService();
+        if (service is null)
+            return;
+
+        _diagCts?.Cancel();
+        _diagCts = new CancellationTokenSource();
+        var token = _diagCts.Token;
+        var req = CreateBuildRequest();
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(700, token);
+                var diags = await service.GetDiagnosticsAsync(req, token);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    SetDiagnostics(diags);
+                    LiveDiagnosticsUpdated?.Invoke(this, diags);
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+        }, token);
+    }
+
+    private ILanguageServiceProvider? GetLanguageService() =>
+        _extensionSnapshot.LanguageServices.FirstOrDefault(s => s.LanguageId.Equals(LanguageId, StringComparison.OrdinalIgnoreCase));
+
+    private BuildRequest CreateBuildRequest()
+    {
+        var path = FilePath ?? Path.Combine(Path.GetTempPath(), LanguageId == "csharp" ? "Scratch.cs" : "Scratch.sol");
+        return new BuildRequest(path, Editor.Text, Path.GetDirectoryName(path)!);
+    }
+
+    private void ApplyLanguageForPath(string? path)
+    {
+        var extension = path is null ? ".sol" : Path.GetExtension(path);
+        if (string.IsNullOrEmpty(extension))
+            extension = ".txt";
+
+        var extLang = _extensionSnapshot.Languages.FirstOrDefault(candidate =>
+            candidate.FileExtensions.Any(fe => fe.Equals(extension, StringComparison.OrdinalIgnoreCase)));
+
+        LanguageId = extLang?.Id ?? extension.TrimStart('.').ToLowerInvariant();
+
+        var tmLang = _registryOptions.GetLanguageByExtension(extension);
+        if (tmLang is not null)
+        {
+            _textMateInstallation.SetGrammar(_registryOptions.GetScopeByLanguageId(tmLang.Id));
+            LanguageDisplayName = extLang?.DisplayName ?? tmLang.Aliases?.FirstOrDefault() ?? tmLang.Id;
+            return;
+        }
+
+        if (extLang is not null && !string.IsNullOrWhiteSpace(extLang.TextMateScopeName))
+        {
+            _textMateInstallation.SetGrammar(extLang.TextMateScopeName);
+            LanguageDisplayName = extLang.DisplayName;
+            return;
+        }
+
+        var plain = _registryOptions.GetLanguageByExtension(".txt");
+        if (plain is not null)
+            _textMateInstallation.SetGrammar(_registryOptions.GetScopeByLanguageId(plain.Id));
+        LanguageDisplayName = extLang?.DisplayName ?? "Plain text";
+    }
+
+    private static RegistryOptions CreateRegistryOptions(ThemeName themeName, ExtensionManagerSnapshot snapshot)
+    {
+        var options = new RegistryOptions(themeName);
+        foreach (var language in snapshot.Languages)
+        {
+            if (language.TextMatePackagePath is not null && File.Exists(language.TextMatePackagePath))
+                options.LoadFromLocalFile(language.Id, language.TextMatePackagePath, overwrite: true);
+        }
+        return options;
+    }
+
+    private sealed class IdeCompletionData(string text, string insertText, string description) : ICompletionData
+    {
+        public IImage? Image => null;
+        public string Text { get; } = text;
+        public object Content => Text;
+        public object Description => description;
+        public double Priority => 0;
+
+        public void Complete(TextArea textArea, ISegment completionSegment, EventArgs insertionRequestEventArgs)
+        {
+            textArea.Document.Replace(completionSegment, insertText);
+        }
+    }
+}

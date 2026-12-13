@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.language.polyglot",
+  "name": "Polyglot Language Pack (18+ Languages)",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Language.Polyglot.dll",
+  "entryPoint": "Mahakala.Language.Polyglot.PolyglotExtension",
+  "capabilities": ["language", "textmate", "compiler", "build", "snippets"],
+  "dependencies": []
+}

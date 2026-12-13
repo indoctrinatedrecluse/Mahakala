@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.mergetool",
+  "name": "Visual Merge Conflict Resolver",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.MergeTool.dll",
+  "entryPoint": "Mahakala.Extensions.MergeTool.MergeToolExtension",
+  "capabilities": ["panel", "git", "merge"],
+  "dependencies": []
+}

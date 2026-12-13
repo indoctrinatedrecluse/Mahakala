@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.profiler",
+  "name": "Live Performance & Memory Profiler",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.Profiler.dll",
+  "entryPoint": "Mahakala.Extensions.Profiler.ProfilerExtension",
+  "capabilities": ["panel", "profiler", "metrics"],
+  "dependencies": []
+}

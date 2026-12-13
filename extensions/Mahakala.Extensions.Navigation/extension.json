@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.navigation",
+  "name": "Document Outline & References",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.Navigation.dll",
+  "entryPoint": "Mahakala.Extensions.Navigation.NavigationExtension",
+  "capabilities": ["panel", "outline", "references"],
+  "dependencies": []
+}

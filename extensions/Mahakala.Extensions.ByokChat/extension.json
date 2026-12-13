@@ -1,0 +1,10 @@
+{
+  "id": "mahakala.extensions.byokchat",
+  "name": "BYOK AI Chat",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.ByokChat.dll",
+  "entryPoint": "Mahakala.Extensions.ByokChat.ByokChatExtension",
+  "capabilities": ["panel", "command", "ai-chat", "byok"],
+  "dependencies": []
+}
