@@ -15,6 +15,8 @@ using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using AvaloniaEdit.Folding;
+using AvaloniaEdit.Rendering;
 using AvaloniaEdit.TextMate;
 using Mahakala.Contracts;
 using Mahakala.ExtensionHost;
@@ -25,6 +27,14 @@ namespace Mahakala.App.Views;
 public sealed class DocumentEditorView : UserControl
 {
     private readonly DiagnosticRenderer _diagnosticRenderer = new();
+    private readonly IdeEditorMargin _ideMargin;
+    private readonly FoldingManager _foldingManager;
+    private readonly TextBlock _breadcrumbText = new()
+    {
+        FontSize = 11,
+        Foreground = new SolidColorBrush(Color.Parse("#8F96A3")),
+        TextTrimming = TextTrimming.CharacterEllipsis
+    };
     private RegistryOptions _registryOptions;
     private TextMate.Installation _textMateInstallation;
     private ExtensionManagerSnapshot _extensionSnapshot;
@@ -65,6 +75,9 @@ public sealed class DocumentEditorView : UserControl
             WordWrap = false
         };
         Editor.TextArea.Background = Brushes.Transparent;
+        _ideMargin = new IdeEditorMargin(line => BreakpointToggled?.Invoke(this, line));
+        Editor.TextArea.LeftMargins.Insert(0, _ideMargin);
+        _foldingManager = FoldingManager.Install(Editor.TextArea);
 
         _registryOptions = CreateRegistryOptions(themeName, extensionSnapshot);
         _textMateInstallation = Editor.InstallTextMate(_registryOptions);
@@ -73,6 +86,8 @@ public sealed class DocumentEditorView : UserControl
         _suppressDirty = true;
         Editor.Text = initialText;
         _suppressDirty = false;
+        UpdateFoldings();
+        UpdateBreadcrumb();
 
         Editor.Document.Changed += (_, _) =>
         {
@@ -83,10 +98,15 @@ public sealed class DocumentEditorView : UserControl
                 IsDirty = true;
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
+            UpdateFoldings();
             ScheduleLiveDiagnostics();
         };
 
-        Editor.TextArea.Caret.PositionChanged += (_, _) => CaretChanged?.Invoke(this, EventArgs.Empty);
+        Editor.TextArea.Caret.PositionChanged += (_, _) =>
+        {
+            UpdateBreadcrumb();
+            CaretChanged?.Invoke(this, EventArgs.Empty);
+        };
         Editor.TextArea.TextEntered += async (_, e) =>
         {
             if (e.Text == ".")
@@ -98,7 +118,17 @@ public sealed class DocumentEditorView : UserControl
             var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
 
-            if (ctrl && e.Key == Key.Space)
+            if (ctrl && shift && e.Key == Key.Space)
+            {
+                e.Handled = true;
+                await ShowSignatureHelpAsync();
+            }
+            else if (ctrl && e.Key == Key.OemPeriod)
+            {
+                e.Handled = true;
+                await ShowCodeActionsAsync();
+            }
+            else if (ctrl && e.Key == Key.Space)
             {
                 e.Handled = true;
                 await ShowCompletionsAsync();
@@ -156,9 +186,20 @@ public sealed class DocumentEditorView : UserControl
         _findBar = BuildFindReplaceBar();
         ApplyLanguageForPath(FilePath);
 
-        var rootGrid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var breadcrumbBar = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#66151820")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#26303D")),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(10, 3),
+            Child = _breadcrumbText
+        };
+
+        var rootGrid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+        rootGrid.Children.Add(breadcrumbBar);
+        Grid.SetRow(_findBar, 1);
         rootGrid.Children.Add(_findBar);
-        Grid.SetRow(Editor, 1);
+        Grid.SetRow(Editor, 2);
         rootGrid.Children.Add(Editor);
         Content = rootGrid;
     }
@@ -173,6 +214,11 @@ public sealed class DocumentEditorView : UserControl
     public event EventHandler? CaretChanged;
     public event EventHandler<IReadOnlyList<BuildDiagnostic>>? LiveDiagnosticsUpdated;
     public event EventHandler<SourceLocationResult>? GoToDefinitionRequested;
+    public event EventHandler<int>? BreakpointToggled;
+
+    public void SetBreakpoints(IReadOnlySet<int> lines) => _ideMargin.SetBreakpoints(lines);
+
+    public void SetGitDiffLines(IReadOnlyDictionary<int, char> lineMarkers) => _ideMargin.SetGitDiffLines(lineMarkers);
 
     public void SetFilePath(string fullPath)
     {
@@ -644,5 +690,162 @@ public sealed class DocumentEditorView : UserControl
         var line = Editor.Document.GetLineByNumber(clamped);
         Editor.CaretOffset = line.Offset;
         Editor.ScrollToLine(clamped);
+    }
+
+    public async Task ShowCodeActionsAsync()
+    {
+        var service = GetLanguageService();
+        if (service is null) return;
+        try
+        {
+            var actions = await service.GetCodeActionsAsync(CreateBuildRequest(), Editor.CaretOffset);
+            if (actions.Count == 0)
+            {
+                ToolTip.SetTip(Editor, "No quick fixes available at caret.");
+                ToolTip.SetIsOpen(Editor, true);
+                return;
+            }
+
+            var menu = new ContextMenu();
+            foreach (var action in actions)
+            {
+                var item = new MenuItem { Header = $"💡 {action.Title}" };
+                item.Click += (_, _) =>
+                {
+                    var caret = Math.Clamp(Editor.CaretOffset, 0, action.UpdatedContent.Length);
+                    Editor.Document.Text = action.UpdatedContent;
+                    Editor.CaretOffset = caret;
+                };
+                menu.Items.Add(item);
+            }
+            menu.Open(Editor);
+        }
+        catch { }
+    }
+
+    public async Task ShowSignatureHelpAsync()
+    {
+        var service = GetLanguageService();
+        if (service is null) return;
+        try
+        {
+            var sig = await service.GetSignatureHelpAsync(CreateBuildRequest(), Editor.CaretOffset);
+            if (!string.IsNullOrWhiteSpace(sig))
+            {
+                ToolTip.SetTip(Editor, sig);
+                ToolTip.SetIsOpen(Editor, true);
+            }
+        }
+        catch { }
+    }
+
+    private void UpdateFoldings()
+    {
+        try
+        {
+            var foldings = new List<NewFolding>();
+            var braceStack = new Stack<int>();
+            var text = Editor.Document.Text;
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '{')
+                    braceStack.Push(i);
+                else if (text[i] == '}' && braceStack.Count > 0)
+                {
+                    var start = braceStack.Pop();
+                    if (i - start > 16)
+                        foldings.Add(new NewFolding(start, i + 1));
+                }
+            }
+            foldings.Sort((a, b) => a.StartOffset.CompareTo(b.StartOffset));
+            _foldingManager.UpdateFoldings(foldings, -1);
+        }
+        catch { }
+    }
+
+    private void UpdateBreadcrumb()
+    {
+        var name = FilePath is null ? "Untitled" : Path.GetFileName(FilePath);
+        var line = Editor.TextArea.Caret.Line;
+        _breadcrumbText.Text = $"{name}  ›  {LanguageDisplayName}  ›  Ln {line}, Col {Editor.TextArea.Caret.Column}";
+    }
+
+    private sealed class IdeEditorMargin(Action<int> onBreakpointClick) : AbstractMargin
+    {
+        private IReadOnlySet<int> _breakpoints = new HashSet<int>();
+        private IReadOnlyDictionary<int, char> _gitMarkers = new Dictionary<int, char>();
+
+        public void SetBreakpoints(IReadOnlySet<int> lines)
+        {
+            _breakpoints = lines;
+            InvalidateVisual();
+        }
+
+        public void SetGitDiffLines(IReadOnlyDictionary<int, char> markers)
+        {
+            _gitMarkers = markers;
+            InvalidateVisual();
+        }
+
+        protected override Size MeasureOverride(Size availableSize) => new(18, 0);
+
+        public override void Render(DrawingContext context)
+        {
+            var textView = TextView;
+            if (textView is null || !textView.VisualLinesValid)
+                return;
+
+            var bpBrush = new SolidColorBrush(Color.Parse("#E06C75"));
+            var addBrush = new SolidColorBrush(Color.Parse("#73C991"));
+            var modBrush = new SolidColorBrush(Color.Parse("#E2C08D"));
+            var delBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
+            var testBrush = new SolidColorBrush(Color.Parse("#4EC9B0"));
+
+            foreach (var visualLine in textView.VisualLines)
+            {
+                var lineNum = visualLine.FirstDocumentLine.LineNumber;
+                var y = visualLine.VisualTop - textView.ScrollOffset.Y;
+                var h = visualLine.Height;
+
+                if (_breakpoints.Contains(lineNum))
+                {
+                    context.DrawEllipse(bpBrush, null, new Point(7, y + h / 2), 4.5, 4.5);
+                }
+                else
+                {
+                    var docLine = textView.Document.GetLineByNumber(lineNum);
+                    var lineText = textView.Document.GetText(docLine);
+                    if (lineText.Contains("[Fact", StringComparison.Ordinal)
+                        || lineText.Contains("[Test", StringComparison.Ordinal))
+                    {
+                        context.DrawEllipse(testBrush, null, new Point(7, y + h / 2), 3.5, 3.5);
+                    }
+                }
+
+                if (_gitMarkers.TryGetValue(lineNum, out var marker))
+                {
+                    var brush = marker switch
+                    {
+                        '+' => addBrush,
+                        '-' => delBrush,
+                        _ => modBrush
+                    };
+                    context.FillRectangle(brush, new Rect(14, y, 3, h));
+                }
+            }
+        }
+
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            base.OnPointerPressed(e);
+            if (TextView is null) return;
+            var pos = e.GetPosition(TextView);
+            var line = TextView.GetVisualLineFromVisualTop(pos.Y + TextView.ScrollOffset.Y);
+            if (line is not null)
+            {
+                onBreakpointClick(line.FirstDocumentLine.LineNumber);
+                e.Handled = true;
+            }
+        }
     }
 }

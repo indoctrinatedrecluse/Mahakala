@@ -162,6 +162,10 @@ public sealed record OutlineSymbol(
 
 public sealed record RenameFileEdit(string FilePath, string NewContent);
 
+public sealed record CodeActionItem(string Title, string UpdatedContent);
+
+public sealed record SymbolSearchResult(string Name, string Kind, string Container, string FilePath, int Line, int Column);
+
 public sealed record CompilerRequest(string ToolId, string ProjectRoot);
 
 public sealed record ResolvedToolchain(
@@ -256,6 +260,21 @@ public interface ILanguageServiceProvider
     Task<IReadOnlyList<OutlineSymbol>> GetOutlineSymbolsAsync(
         BuildRequest request,
         CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OutlineSymbol>>([]);
+
+    Task<IReadOnlyList<CodeActionItem>> GetCodeActionsAsync(
+        BuildRequest request,
+        int offset,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<CodeActionItem>>([]);
+
+    Task<IReadOnlyList<SymbolSearchResult>> SearchSymbolsAsync(
+        string workspaceRoot,
+        string query,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SymbolSearchResult>>([]);
+
+    Task<string?> GetSignatureHelpAsync(
+        BuildRequest request,
+        int offset,
+        CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 }
 
 public interface IExtensionLogger

@@ -10,6 +10,7 @@
     <Project Path="extensions/Mahakala.Extensions.Decompiler/Mahakala.Extensions.Decompiler.csproj" />
     <Project Path="extensions/Mahakala.Extensions.DevToolbox/Mahakala.Extensions.DevToolbox.csproj" />
     <Project Path="extensions/Mahakala.Extensions.DockerStudio/Mahakala.Extensions.DockerStudio.csproj" />
+    <Project Path="extensions/Mahakala.Extensions.EndpointsExplorer/Mahakala.Extensions.EndpointsExplorer.csproj" />
     <Project Path="extensions/Mahakala.Extensions.EnvSecrets/Mahakala.Extensions.EnvSecrets.csproj" />
     <Project Path="extensions/Mahakala.Extensions.GitBlameDiff/Mahakala.Extensions.GitBlameDiff.csproj" />
     <Project Path="extensions/Mahakala.Extensions.HotReload/Mahakala.Extensions.HotReload.csproj" />

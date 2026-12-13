@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Mahakala.Extensions.EndpointsExplorer</AssemblyName>
+    <RootNamespace>Mahakala.Extensions.EndpointsExplorer</RootNamespace>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mahakala.Contracts\Mahakala.Contracts.csproj" />
+    <PackageReference Include="Avalonia" Version="12.2.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="StageEndpointsExplorerExtension" AfterTargets="Build">
+    <PropertyGroup>
+      <ExtensionOutput>$(MSBuildProjectDirectory)\..\..\src\Mahakala.App\bin\$(Configuration)\net11.0\extensions\Mahakala.Extensions.EndpointsExplorer</ExtensionOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <EndpointsOutputs Include="$(TargetDir)*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(ExtensionOutput)" />
+    <Copy SourceFiles="@(EndpointsOutputs)" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\extension.json" DestinationFolder="$(ExtensionOutput)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

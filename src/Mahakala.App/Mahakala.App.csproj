@@ -66,6 +66,7 @@
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.CoverageBench\Mahakala.Extensions.CoverageBench.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.GitBlameDiff\Mahakala.Extensions.GitBlameDiff.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.WebPreview\Mahakala.Extensions.WebPreview.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\..\extensions\Mahakala.Extensions.EndpointsExplorer\Mahakala.Extensions.EndpointsExplorer.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\..\extensions\Mahakala.Extensions.WpfPreview\Mahakala.Extensions.WpfPreview.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\Mahakala.WpfPreviewer\Mahakala.WpfPreviewer.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <PackageReference Include="Avalonia" Version="12.2.1" />

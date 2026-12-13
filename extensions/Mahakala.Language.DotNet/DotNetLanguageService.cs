@@ -404,6 +404,226 @@ internal sealed class DotNetLanguageService : ILanguageServiceProvider, IDisposa
         }
     }
 
+    public async Task<IReadOnlyList<CodeActionItem>> GetCodeActionsAsync(
+        BuildRequest request,
+        int offset,
+        CancellationToken cancellationToken = default)
+    {
+        var actions = new List<CodeActionItem>();
+        var document = await ResolveDocumentAsync(request, cancellationToken);
+        if (document is null)
+            return actions;
+
+        var root = await document.GetSyntaxRootAsync(cancellationToken) as CompilationUnitSyntax;
+        var model = await document.GetSemanticModelAsync(cancellationToken);
+        if (root is null)
+            return actions;
+
+        var safeOffset = Math.Clamp(offset, 0, Math.Max(0, request.SourceText.Length - 1));
+        var token = request.SourceText.Length > 0 ? root.FindToken(safeOffset) : root.GetFirstToken();
+        var node = token.Parent;
+
+        // 1. Add missing using for unresolved identifier at caret
+        if (node is IdentifierNameSyntax id && model is not null && model.GetSymbolInfo(id, cancellationToken).Symbol is null)
+        {
+            var idName = id.Identifier.Text;
+            var compilation = model.Compilation;
+            var matchingTypes = FindNamespacesForType(compilation.GlobalNamespace, idName).Distinct(StringComparer.Ordinal).Take(5);
+            foreach (var nsName in matchingTypes)
+            {
+                if (!root.Usings.Any(u => string.Equals(u.Name?.ToString(), nsName, StringComparison.Ordinal)))
+                {
+                    var newUsing = SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(nsName)).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed);
+                    var updated = root.AddUsings(newUsing).NormalizeWhitespace();
+                    actions.Add(new CodeActionItem($"using {nsName};", updated.ToFullString()));
+                }
+            }
+        }
+
+        // 2. Generate constructor from fields in enclosing class/struct/record
+        var typeDecl = node?.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+        if (typeDecl is not null and (ClassDeclarationSyntax or StructDeclarationSyntax))
+        {
+            var fields = typeDecl.Members.OfType<FieldDeclarationSyntax>()
+                .SelectMany(f => f.Declaration.Variables.Select(v => (Type: f.Declaration.Type, Name: v.Identifier.Text)))
+                .Where(f => !string.IsNullOrWhiteSpace(f.Name))
+                .ToList();
+            if (fields.Count > 0)
+            {
+                var parms = fields.Select(f =>
+                {
+                    var pName = f.Name.TrimStart('_');
+                    if (string.IsNullOrEmpty(pName)) pName = "value";
+                    return SyntaxFactory.Parameter(SyntaxFactory.Identifier(pName)).WithType(f.Type);
+                });
+                var stmts = fields.Select(f =>
+                {
+                    var pName = f.Name.TrimStart('_');
+                    if (string.IsNullOrEmpty(pName)) pName = "value";
+                    var left = pName == f.Name
+                        ? (ExpressionSyntax)SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, SyntaxFactory.ThisExpression(), SyntaxFactory.IdentifierName(f.Name))
+                        : SyntaxFactory.IdentifierName(f.Name);
+                    return (StatementSyntax)SyntaxFactory.ExpressionStatement(
+                        SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, left, SyntaxFactory.IdentifierName(pName)));
+                });
+                var ctor = SyntaxFactory.ConstructorDeclaration(typeDecl.Identifier.Text)
+                    .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
+                    .AddParameterListParameters(parms.ToArray())
+                    .WithBody(SyntaxFactory.Block(stmts));
+                var updatedType = typeDecl.AddMembers(ctor);
+                var updatedRoot = root.ReplaceNode(typeDecl, updatedType).NormalizeWhitespace();
+                actions.Add(new CodeActionItem($"Generate constructor '{typeDecl.Identifier.Text}(...)'", updatedRoot.ToFullString()));
+            }
+        }
+
+        // 3. Convert block namespace to file-scoped namespace
+        var blockNs = root.Members.OfType<NamespaceDeclarationSyntax>().FirstOrDefault();
+        if (blockNs is not null && root.Members.Count == 1)
+        {
+            var fsNs = SyntaxFactory.FileScopedNamespaceDeclaration(blockNs.Name)
+                .WithExterns(blockNs.Externs)
+                .WithUsings(blockNs.Usings)
+                .WithMembers(blockNs.Members);
+            var updated = root.WithMembers(SyntaxFactory.SingletonList<MemberDeclarationSyntax>(fsNs)).NormalizeWhitespace();
+            actions.Add(new CodeActionItem("Convert to file-scoped namespace", updated.ToFullString()));
+        }
+
+        // 4. Sort & deduplicate usings
+        if (root.Usings.Count > 1)
+        {
+            var sorted = root.Usings
+                .GroupBy(u => u.Name?.ToString() ?? u.ToString(), StringComparer.Ordinal)
+                .Select(g => g.First())
+                .OrderBy(u => u.Name?.ToString() ?? u.ToString(), StringComparer.Ordinal)
+                .ToArray();
+            var updated = root.WithUsings(SyntaxFactory.List(sorted)).NormalizeWhitespace();
+            actions.Add(new CodeActionItem("Sort and deduplicate using directives", updated.ToFullString()));
+        }
+
+        return actions;
+    }
+
+    public Task<IReadOnlyList<SymbolSearchResult>> SearchSymbolsAsync(
+        string workspaceRoot,
+        string query,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new List<SymbolSearchResult>();
+        if (string.IsNullOrWhiteSpace(workspaceRoot) || !Directory.Exists(workspaceRoot))
+            return Task.FromResult<IReadOnlyList<SymbolSearchResult>>(results);
+
+        var q = query.Trim();
+        foreach (var file in Directory.EnumerateFiles(workspaceRoot, "*.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (file.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase)
+                || file.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase)
+                || file.Contains("\\.git\\", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            try
+            {
+                var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: file, cancellationToken: cancellationToken);
+                var root = tree.GetCompilationUnitRoot(cancellationToken);
+
+                foreach (var node in root.DescendantNodes())
+                {
+                    string? name = null;
+                    string? kind = null;
+                    string container = Path.GetFileName(file);
+
+                    switch (node)
+                    {
+                        case BaseTypeDeclarationSyntax bt:
+                            name = bt.Identifier.Text;
+                            kind = bt switch
+                            {
+                                InterfaceDeclarationSyntax => "Interface",
+                                RecordDeclarationSyntax => "Record",
+                                StructDeclarationSyntax => "Struct",
+                                EnumDeclarationSyntax => "Enum",
+                                _ => "Class"
+                            };
+                            break;
+                        case MethodDeclarationSyntax m:
+                            name = m.Identifier.Text;
+                            kind = "Method";
+                            container = m.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text ?? container;
+                            break;
+                        case PropertyDeclarationSyntax p:
+                            name = p.Identifier.Text;
+                            kind = "Property";
+                            container = p.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text ?? container;
+                            break;
+                    }
+
+                    if (name is not null && kind is not null
+                        && (string.IsNullOrEmpty(q) || name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var span = node.GetLocation().GetLineSpan();
+                        results.Add(new SymbolSearchResult(name, kind, container, file, span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1));
+                        if (results.Count >= 120)
+                            return Task.FromResult<IReadOnlyList<SymbolSearchResult>>(results);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        return Task.FromResult<IReadOnlyList<SymbolSearchResult>>(results);
+    }
+
+    public async Task<string?> GetSignatureHelpAsync(
+        BuildRequest request,
+        int offset,
+        CancellationToken cancellationToken = default)
+    {
+        var document = await ResolveDocumentAsync(request, cancellationToken);
+        if (document is null || request.SourceText.Length == 0)
+            return null;
+
+        var root = await document.GetSyntaxRootAsync(cancellationToken);
+        var model = await document.GetSemanticModelAsync(cancellationToken);
+        if (root is null || model is null)
+            return null;
+
+        var safeOffset = Math.Clamp(offset, 0, request.SourceText.Length - 1);
+        var node = root.FindToken(safeOffset).Parent;
+        var invocation = node?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault();
+        if (invocation is not null)
+        {
+            var info = model.GetSymbolInfo(invocation, cancellationToken);
+            var sym = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+            if (sym is not null)
+                return sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        }
+
+        var objCreate = node?.AncestorsAndSelf().OfType<ObjectCreationExpressionSyntax>().FirstOrDefault();
+        if (objCreate is not null)
+        {
+            var info = model.GetSymbolInfo(objCreate, cancellationToken);
+            var sym = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+            if (sym is not null)
+                return sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> FindNamespacesForType(INamespaceSymbol ns, string typeName)
+    {
+        foreach (var type in ns.GetTypeMembers(typeName))
+        {
+            if (type.DeclaredAccessibility == Accessibility.Public && !ns.IsGlobalNamespace)
+                yield return ns.ToDisplayString();
+        }
+        foreach (var child in ns.GetNamespaceMembers())
+        {
+            foreach (var match in FindNamespacesForType(child, typeName))
+                yield return match;
+        }
+    }
+
     private static bool PathEquals(string? left, string right) =>
         !string.IsNullOrWhiteSpace(left) && string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);

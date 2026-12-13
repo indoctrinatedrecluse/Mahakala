@@ -58,6 +58,10 @@ public sealed class GitStudioView : UserControl
         pullBtn.Click += async (_, _) => await RunRepoActionAsync(r => _git.PullAsync(r), "Pulled");
         var pushBtn = new Button { Content = "Push", FontSize = 11, Padding = new Thickness(6, 3) };
         pushBtn.Click += async (_, _) => await RunRepoActionAsync(r => _git.PushAsync(r), "Pushed");
+        var stashBtn = new Button { Content = "Stash", FontSize = 11, Padding = new Thickness(6, 3) };
+        stashBtn.Click += async (_, _) => await RunRepoActionAsync(r => _git.StashAsync(r), "Stashed changes");
+        var popStashBtn = new Button { Content = "Pop", FontSize = 11, Padding = new Thickness(6, 3) };
+        popStashBtn.Click += async (_, _) => await RunRepoActionAsync(r => _git.PopStashAsync(r), "Popped stash");
         var refreshBtn = new Button { Content = "↻", FontSize = 12, Padding = new Thickness(6, 2) };
         refreshBtn.Click += async (_, _) => await RefreshAsync();
 
@@ -68,6 +72,8 @@ public sealed class GitStudioView : UserControl
         actionRow.Children.Add(fetchBtn);
         actionRow.Children.Add(pullBtn);
         actionRow.Children.Add(pushBtn);
+        actionRow.Children.Add(stashBtn);
+        actionRow.Children.Add(popStashBtn);
         actionRow.Children.Add(refreshBtn);
 
         _gitTabBtn = new Button { Content = "Changes", FontSize = 11, Padding = new Thickness(10, 4), FontWeight = FontWeight.SemiBold };

@@ -27,6 +27,7 @@
                 <Menu Grid.Column="1" VerticalAlignment="Center" Background="Transparent">
                     <MenuItem Header="_File">
                         <MenuItem Header="_New Solidity File" Click="CommandMenu_OnClick" Tag="file.new" InputGesture="Ctrl+N" />
+                        <MenuItem Header="New _Project / Solution..." Click="CommandMenu_OnClick" Tag="file.newProject" InputGesture="Ctrl+Shift+N" />
                         <MenuItem Header="_Open File..." Click="CommandMenu_OnClick" Tag="file.open" InputGesture="Ctrl+O" />
                         <MenuItem Header="Open _Solution / Workspace..." Click="CommandMenu_OnClick" Tag="file.openSolution" InputGesture="Ctrl+Alt+O" />
                         <MenuItem Header="Open _Folder..." Click="CommandMenu_OnClick" Tag="file.openFolder" InputGesture="Ctrl+Shift+O" />
@@ -35,6 +36,8 @@
                         <MenuItem Header="_Save" Click="CommandMenu_OnClick" Tag="file.save" InputGesture="Ctrl+S" />
                         <MenuItem Header="Save _As..." Click="CommandMenu_OnClick" Tag="file.saveAs" InputGesture="Ctrl+Shift+S" />
                         <MenuItem Header="_Close Tab" Click="CommandMenu_OnClick" Tag="file.closeTab" InputGesture="Ctrl+W" />
+                        <Separator />
+                        <MenuItem Header="_Preferences / Settings..." Click="CommandMenu_OnClick" Tag="file.settings" InputGesture="Ctrl+OemComma" />
                         <Separator />
                         <MenuItem Header="E_xit" Click="CommandMenu_OnClick" Tag="file.exit" />
                     </MenuItem>
@@ -51,6 +54,8 @@
                         <MenuItem Header="_Find in Editor..." Click="CommandMenu_OnClick" Tag="edit.find" InputGesture="Ctrl+F" />
                         <MenuItem Header="_Replace in Editor..." Click="CommandMenu_OnClick" Tag="edit.replace" InputGesture="Ctrl+H" />
                         <MenuItem Header="Find in _Files..." Click="CommandMenu_OnClick" Tag="edit.findInFiles" InputGesture="Ctrl+Shift+F" />
+                        <MenuItem Header="Search _Everywhere (Symbols &amp; Files)..." Click="CommandMenu_OnClick" Tag="nav.searchEverywhere" InputGesture="Ctrl+T" />
+                        <MenuItem Header="Quick _Fix / Lightbulb" Click="CommandMenu_OnClick" Tag="edit.quickFix" InputGesture="Ctrl+OemPeriod" />
                         <Separator />
                         <MenuItem Header="Trigger _Completion" Click="CommandMenu_OnClick" Tag="edit.complete" InputGesture="Ctrl+Space" />
                         <MenuItem Header="_Go to Definition" Click="CommandMenu_OnClick" Tag="edit.definition" InputGesture="F12" />
@@ -58,6 +63,8 @@
                         <MenuItem Header="Re_name Symbol..." Click="CommandMenu_OnClick" Tag="edit.rename" InputGesture="F2" />
                         <MenuItem Header="_Format Document" Click="CommandMenu_OnClick" Tag="edit.format" InputGesture="Shift+Alt+F" />
                         <MenuItem Header="Find in _Files..." Click="CommandMenu_OnClick" Tag="edit.findInFiles" InputGesture="Ctrl+Shift+F" />
+                        <MenuItem Header="Search _Everywhere (Symbols &amp; Files)..." Click="CommandMenu_OnClick" Tag="nav.searchEverywhere" InputGesture="Ctrl+T" />
+                        <MenuItem Header="Quick _Fix / Lightbulb" Click="CommandMenu_OnClick" Tag="edit.quickFix" InputGesture="Ctrl+OemPeriod" />
                     </MenuItem>
                     <MenuItem Header="_View">
                         <MenuItem Header="_Command Palette..." Click="CommandMenu_OnClick" Tag="view.commandPalette" InputGesture="Ctrl+Shift+P" />
@@ -137,6 +144,7 @@
                         <MenuItem Header="_Launch Profiles &amp; User Secrets" Click="CommandMenu_OnClick" Tag="tools.launchProfiles" />
                         <MenuItem Header="_Code Coverage &amp; Benchmarks" Click="CommandMenu_OnClick" Tag="tools.coverageBench" />
                         <MenuItem Header="Git _Blame &amp; File History" Click="CommandMenu_OnClick" Tag="tools.gitBlameDiff" />
+                        <MenuItem Header="ASP.NET Core _Endpoints Explorer" Click="CommandMenu_OnClick" Tag="tools.endpointsExplorer" />
                         <Separator />
                         <MenuItem Header="AI _Chat (BYOK)" Click="CommandMenu_OnClick" Tag="tools.byokChat" />
                         <MenuItem Header="AI _API Keys &amp; Endpoints..." Click="CommandMenu_OnClick" Tag="tools.byokKeys" />

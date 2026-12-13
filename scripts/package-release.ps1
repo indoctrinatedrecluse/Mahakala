@@ -29,6 +29,9 @@ if (Test-Path $stagedExt) {
 }
 Copy-Item (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $appPublish 'LICENSE') -Force
 
+# Strip Release .pdb symbol files from packaged IDE & extensions to reduce download size
+Get-ChildItem $appPublish -Filter '*.pdb' -Recurse -File | Remove-Item -Force -ErrorAction SilentlyContinue
+
 # Prune unused LibVLC plugins/locales to keep cross-platform LibVLC lightweight (muted local MP4 playback only)
 $libVlcWin = Join-Path $appPublish 'libvlc/win-x64'
 if (Test-Path $libVlcWin) {
@@ -69,7 +72,7 @@ Copy-Item $portableZip -Destination $payloadZip -Force
 try {
     $setupOut = Join-Path $distDir 'setup-out'
     Write-Host "Publishing single-file Setup installer..."
-    dotnet publish $installerProject -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$Version -o $setupOut
+    dotnet publish $installerProject -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$Version -o $setupOut
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $setupExe = Join-Path $distDir "Mahakala-v$Version-win-x64-Setup.exe"

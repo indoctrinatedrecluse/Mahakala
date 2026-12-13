@@ -61,6 +61,7 @@ public sealed class PocVerificationTests : IDisposable
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.gitblamediff" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.webpreview" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.wpfpreview" && e.State == ExtensionState.Active);
+        Assert.Contains(snapshot.Extensions, e => e.Id == "mahakala.extensions.endpointsexplorer" && e.State == ExtensionState.Active);
         Assert.Contains(snapshot.Languages, l => l.Id == "solidity" && l.FileExtensions.Contains(".sol"));
         Assert.Contains(snapshot.Languages, l => l.Id == "csharp" && l.FileExtensions.Contains(".cs"));
         Assert.Contains(snapshot.BuildProviders, p => p.LanguageId == "solidity");

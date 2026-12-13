@@ -1,0 +1,9 @@
+{
+  "id": "mahakala.extensions.endpointsexplorer",
+  "name": "ASP.NET Core Endpoints Explorer",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "assembly": "Mahakala.Extensions.EndpointsExplorer.dll",
+  "entryPoint": "Mahakala.Extensions.EndpointsExplorer.EndpointsExplorerExtension",
+  "capabilities": ["panel:EndpointsExplorer"]
+}

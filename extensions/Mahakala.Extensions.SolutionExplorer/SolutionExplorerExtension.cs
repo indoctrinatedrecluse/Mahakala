@@ -82,6 +82,33 @@ internal sealed class SolutionExplorerPanel : UserControl
                 await _host.OpenFileAsync(filePath);
         };
 
+        var openCsprojItem = new MenuItem { Header = "Open Project File" };
+        openCsprojItem.Click += async (_, _) =>
+        {
+            if (_tree.SelectedItem is TreeViewItem { Tag: string filePath } && File.Exists(filePath))
+                await _host.OpenFileAsync(filePath);
+        };
+        var buildProjItem = new MenuItem { Header = "Build Selected Project" };
+        buildProjItem.Click += async (_, _) =>
+        {
+            if (_tree.SelectedItem is TreeViewItem { Tag: string filePath } && File.Exists(filePath))
+            {
+                _status.Text = $"Building {Path.GetFileName(filePath)}...";
+                var res = await _runner.RunAsync(new ProcessRequest("dotnet", ["build", filePath], Path.GetDirectoryName(filePath)!));
+                _status.Text = res.ExitCode == 0 ? $"Built {Path.GetFileName(filePath)}." : $"Build failed (exit {res.ExitCode}).";
+            }
+        };
+        var cleanProjItem = new MenuItem { Header = "Clean Selected Project" };
+        cleanProjItem.Click += async (_, _) =>
+        {
+            if (_tree.SelectedItem is TreeViewItem { Tag: string filePath } && File.Exists(filePath))
+            {
+                var res = await _runner.RunAsync(new ProcessRequest("dotnet", ["clean", filePath], Path.GetDirectoryName(filePath)!));
+                _status.Text = res.ExitCode == 0 ? $"Cleaned {Path.GetFileName(filePath)}." : $"Clean failed (exit {res.ExitCode}).";
+            }
+        };
+        _tree.ContextMenu = new ContextMenu { Items = { openCsprojItem, buildProjItem, cleanProjItem } };
+
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6 };
         toolbar.Children.Add(_slnPicker);
         toolbar.Children.Add(refreshBtn);

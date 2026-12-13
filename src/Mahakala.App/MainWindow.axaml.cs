@@ -32,6 +32,7 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     private readonly UpdateService _updateService;
     private readonly NotificationService _notifications;
     private readonly SolutionWorkspaceService _solutionService;
+    private readonly SettingsService _settingsService;
     private readonly IProcessRunner _processRunner;
     private readonly ICompilerResolver _compilerResolver;
     private readonly IAppLogger _logger;
@@ -67,6 +68,7 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         UpdateService updateService,
         NotificationService notifications,
         SolutionWorkspaceService solutionService,
+        SettingsService settingsService,
         IProcessRunner processRunner,
         ICompilerResolver compilerResolver,
         IAppLogger logger)
@@ -79,6 +81,7 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         _updateService = updateService;
         _notifications = notifications;
         _solutionService = solutionService;
+        _settingsService = settingsService;
         _processRunner = processRunner;
         _compilerResolver = compilerResolver;
         _logger = logger;
@@ -114,6 +117,8 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         NotificationOverlayHost.Children.Add(new NotificationToastOverlay(_notifications));
         _notifications.HistoryChanged += (_, _) => Dispatcher.UIThread.Post(UpdateNotificationBell);
         _solutionService.Changed += (_, sol) => Dispatcher.UIThread.Post(() => UpdateSolutionStatus(sol));
+        _settingsService.Changed += (_, s) => Dispatcher.UIThread.Post(() => ApplyIdeSettings(s));
+        ApplyIdeSettings(_settingsService.Current);
 
         _extensions.Changed += OnExtensionsChanged;
         _licenseService.LicenseChanged += (_, snap) => Dispatcher.UIThread.Post(() => ApplyLicenseSnapshot(snap));
@@ -198,6 +203,14 @@ public partial class MainWindow : Window, IWorkspaceHostContext
     {
         _commands.Register(new AppCommand("file.new", "New Solidity File", "File", "Ctrl+N", "Create a new scratch Solidity buffer",
             () => { OpenNewSolidityDocument(string.Empty); return Task.CompletedTask; }));
+        _commands.Register(new AppCommand("file.newProject", "New .NET Project / Solution...", "File", "Ctrl+Shift+N", "Scaffold a new project via dotnet new", ShowNewProjectWizardAsync));
+        _commands.Register(new AppCommand("file.settings", "Preferences / Settings...", "File", "Ctrl+,", "Configure editor font, tab size, theme, and background",
+            () => new SettingsWindow(_settingsService).ShowDialog(this)));
+        _commands.Register(new AppCommand("nav.searchEverywhere", "Search Everywhere (Types, Symbols & Files)...", "Navigation", "Ctrl+T", "Fuzzy-search all solution types, methods, properties, and files", ShowSearchEverywhereAsync));
+        _commands.Register(new AppCommand("edit.quickFix", "Quick Fix / Lightbulb", "Edit", "Ctrl+.", "Show Roslyn quick fixes & refactorings at caret",
+            () => _dockFactory.ActiveEditor is { } ed ? ed.ShowCodeActionsAsync() : Task.CompletedTask));
+        _commands.Register(new AppCommand("tools.endpointsExplorer", "Open ASP.NET Core Endpoints Explorer", "Tools", null, "Scan Minimal API & Controller HTTP endpoints",
+            () => { _dockFactory.ActivateTool("EndpointsExplorer"); return Task.CompletedTask; }));
         _commands.Register(new AppCommand("file.open", "Open File...", "File", "Ctrl+O", "Open a source file", OpenFileAsync));
         _commands.Register(new AppCommand("file.openSolution", "Open Solution / Workspace...", "File", "Ctrl+Alt+O", "Open a .sln, .slnx, .csproj, .fsproj, or .vbproj", OpenSolutionAsync));
         _commands.Register(new AppCommand("file.openFolder", "Open Folder...", "File", "Ctrl+Shift+O", "Open a workspace folder", OpenFolderAsync));
@@ -411,6 +424,9 @@ public partial class MainWindow : Window, IWorkspaceHostContext
             (true, false, false, Key.P) => "nav.quickOpen",
             (true, false, false, Key.G) => "nav.gotoLine",
             (true, false, false, Key.N) => "file.new",
+            (true, true, false, Key.N) => "file.newProject",
+            (true, false, false, Key.OemComma) => "file.settings",
+            (true, false, false, Key.T) => "nav.searchEverywhere",
             (true, false, false, Key.O) => "file.open",
             (true, false, true, Key.O) => "file.openSolution",
             (true, true, false, Key.O) => "file.openFolder",
@@ -471,6 +487,17 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         {
             if (ReferenceEquals(editor, _dockFactory.ActiveEditor))
                 UpdateCaretStatus(editor);
+        };
+        editor.BreakpointToggled += (_, lineNum) =>
+        {
+            if (editor.FilePath is { } bpPath)
+            {
+                ((IWorkspaceHostContext)this).ToggleBreakpoint(bpPath, lineNum);
+                if (_breakpoints.TryGetValue(bpPath, out var set))
+                    editor.SetBreakpoints(set);
+                else
+                    editor.SetBreakpoints(new HashSet<int>());
+            }
         };
         editor.LiveDiagnosticsUpdated += (_, diags) =>
         {
@@ -913,6 +940,35 @@ public partial class MainWindow : Window, IWorkspaceHostContext
         var root = _workspaceRoot ?? Environment.CurrentDirectory;
         var win = new QuickOpenWindow(root, OpenPathAsync);
         await win.ShowDialog(this);
+    }
+
+    private async Task ShowSearchEverywhereAsync()
+    {
+        var root = _workspaceRoot ?? Environment.CurrentDirectory;
+        var win = new SearchEverywhereWindow(root, _extensions.Snapshot.LanguageServices,
+            (path, line, col) => ((IWorkspaceHostContext)this).OpenFileAsync(path, line, col));
+        await win.ShowDialog(this);
+    }
+
+    private async Task ShowNewProjectWizardAsync()
+    {
+        var win = new NewProjectWindow(_processRunner, _workspaceRoot, dir => OpenWorkspaceDirectoryAsync(dir, discoverSolution: true));
+        await win.ShowDialog(this);
+    }
+
+    private void ApplyIdeSettings(IdeSettings s)
+    {
+        foreach (var ed in _dockFactory.GetAllEditors())
+        {
+            ed.Editor.FontSize = s.EditorFontSize;
+            ed.Editor.Options.IndentationSize = s.TabSize;
+            ed.Editor.WordWrap = s.WordWrap;
+        }
+        if (Enum.TryParse<ThemeName>(s.EditorTheme, ignoreCase: true, out var theme))
+            _ = ApplyEditorThemeAsync(theme);
+        if (Enum.TryParse<BackgroundMode>(s.BackgroundMode, ignoreCase: true, out var bg))
+            _background.ApplyMode(bg);
+        _background.ApplyDimOpacity(s.BackgroundDimOpacity);
     }
 
     private async Task ShowGoToLineAsync()

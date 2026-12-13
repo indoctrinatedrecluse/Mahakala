@@ -49,10 +49,11 @@ public partial class App : Application
             var licenseService = new LicenseService(logger);
             var updateService = new UpdateService(logger);
             var solutionService = new SolutionWorkspaceService();
+            var settingsService = new SettingsService();
             updateService.CleanupOldInstallers();
 
             var mainWindow = new MainWindow(extensions, commands, gitService, gitHubService, licenseService, updateService,
-                notifications, solutionService, processRunner, compilerResolver, logger);
+                notifications, solutionService, settingsService, processRunner, compilerResolver, logger);
             desktop.MainWindow = mainWindow;
             desktop.Exit += async (_, _) =>
             {

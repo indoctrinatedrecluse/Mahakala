@@ -188,6 +188,12 @@ public sealed class GitService(IProcessRunner processRunner, IAppLogger logger)
     public Task<GitOperationResult> PushAsync(string repoRoot, CancellationToken ct = default) =>
         RunGitCommandAsync(repoRoot, ["push"], ct);
 
+    public Task<GitOperationResult> StashAsync(string repoRoot, CancellationToken ct = default) =>
+        RunGitCommandAsync(repoRoot, ["stash", "push", "-u"], ct);
+
+    public Task<GitOperationResult> PopStashAsync(string repoRoot, CancellationToken ct = default) =>
+        RunGitCommandAsync(repoRoot, ["stash", "pop"], ct);
+
     private async Task<GitOperationResult> RunGitCommandAsync(string repoRoot, IReadOnlyList<string> args, CancellationToken ct)
     {
         var git = FindGitExecutable();
